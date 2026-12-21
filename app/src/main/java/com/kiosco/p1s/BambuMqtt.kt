@@ -10,6 +10,8 @@ import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.IMqttMessageListener
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
@@ -35,18 +37,35 @@ import javax.net.ssl.X509TrustManager
 class BambuMqtt(
     private val scope: CoroutineScope,
     private val onReport: (JSONObject) -> Unit,
-    private val onStatus: (connected: Boolean, msg: String) -> Unit
+    // state: connecting|connected|noprinter|offline|error
+    private val onStatus: (connected: Boolean, msg: String, state: String) -> Unit,
+    private val hasNetwork: () -> Boolean = { true }
 ) {
     private var client: MqttClient? = null
     private var serial: String = ""
     @Volatile var connected = false
         private set
 
+    /** Comprueba si la impresora responde en su puerto MQTT (8883) antes de intentar TLS. */
+    private fun reachable(ip: String, port: Int = 8883, timeoutMs: Int = 3000): Boolean =
+        try { Socket().use { it.connect(InetSocketAddress(ip, port), timeoutMs); true } }
+        catch (e: Exception) { false }
+
     fun connect(ip: String, serial: String, accessCode: String) {
         this.serial = serial
         scope.launch(Dispatchers.IO) {
             try {
                 disconnectInternal()
+                onStatus(false, "Buscando la impresora…", "connecting")
+
+                // 1) ¿Alcanzamos la impresora? Así distinguimos "sin red" de
+                //    "impresora no encontrada" en vez de un error genérico.
+                if (!reachable(ip)) {
+                    if (!hasNetwork()) onStatus(false, "El dispositivo no tiene red", "offline")
+                    else onStatus(false, "No se encuentra la impresora en $ip", "noprinter")
+                    return@launch
+                }
+
                 val uri = "ssl://$ip:8883"
                 val c = MqttClient(uri, MqttClient.generateClientId(), MemoryPersistence())
                 val opts = MqttConnectOptions().apply {
@@ -67,12 +86,12 @@ class BambuMqtt(
                     handleMessage(message)
                 })
                 connected = true
-                onStatus(true, "Conectado a $ip")
+                onStatus(true, "Conectado a $ip", "connected")
                 requestFullStatus()           // pushall: pide el estado completo al conectar
             } catch (e: Exception) {
                 connected = false
                 Log.e(TAG, "connect error", e)
-                onStatus(false, "Error de conexion: ${e.message}")
+                onStatus(false, "Error de conexión: ${e.message}", "error")
             }
         }
     }
@@ -103,7 +122,7 @@ class BambuMqtt(
             client?.publish("device/$serial/request", payload.toString().toByteArray(), 0, false)
         } catch (e: Exception) {
             Log.e(TAG, "publish error", e)
-            onStatus(connected, "No se pudo enviar la orden: ${e.message}")
+            onStatus(connected, "No se pudo enviar la orden: ${e.message}", if (connected) "connected" else "noprinter")
         }
     }
 

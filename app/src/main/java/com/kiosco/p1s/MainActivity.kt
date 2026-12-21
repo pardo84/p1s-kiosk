@@ -1,8 +1,11 @@
 package com.kiosco.p1s
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -36,7 +39,8 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
         mqtt = BambuMqtt(
             scope = lifecycleScope,
             onReport = { json -> pushReport(json) },
-            onStatus = { connected, msg -> pushStatus(connected, msg) }
+            onStatus = { connected, msg, state -> pushStatus(connected, msg, state) },
+            hasNetwork = { hasNetwork() }
         )
 
         web = WebView(this)
@@ -68,9 +72,22 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
         web.evaluateJavascript("window.onPrinterReport && window.onPrinterReport('$safe')", null)
     }
 
-    private fun pushStatus(connected: Boolean, msg: String) = runOnUiThread {
-        val m = msg.replace("'", "\\'")
-        web.evaluateJavascript("window.onConnStatus && window.onConnStatus($connected, '$m')", null)
+    private fun pushStatus(connected: Boolean, msg: String, state: String) = runOnUiThread {
+        val m = msg.replace("\\", "\\\\").replace("'", "\\'")
+        val s = state.replace("'", "\\'")
+        web.evaluateJavascript("window.onConnStatus && window.onConnStatus($connected, '$m', '$s')", null)
+    }
+
+    /** ¿Hay alguna red activa (wifi/ethernet/datos) en el dispositivo? */
+    private fun hasNetwork(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (e: Exception) { true }
     }
 
     // ---- WebBridge.UiActions ----------------------------------------------

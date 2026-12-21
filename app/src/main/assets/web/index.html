@@ -9,11 +9,16 @@
 </head>
 <body>
   <div class="hdr">
-    <div>
+    <div class="hdr-main">
       <div class="title">Bambu Lab P1S</div>
-      <div class="seg" id="connSeg">
-        <button data-mode="cloud">Nube</button>
-        <button data-mode="lan">LAN</button>
+      <div class="hdr-sub">
+        <span class="status mut" id="statusChip" role="status" aria-live="polite">
+          <i class="sdot"></i><span id="statusTxt">…</span>
+        </span>
+        <div class="seg" id="connSeg">
+          <button data-mode="cloud">Nube</button>
+          <button data-mode="lan">LAN</button>
+        </div>
       </div>
     </div>
     <button class="iconbtn" id="lightBtn" aria-label="Luz de la cámara">

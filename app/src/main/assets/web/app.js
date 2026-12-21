@@ -9,6 +9,7 @@ const S = {
   light: true,
   cfg: { ip:'', serial:'', access:'', orientation:'auto', presence:true, ai:false, extcam:'', slicer:'' },
   connected: false,
+  net: { state: 'preview', msg: '' },   // preview|idle|connecting|connected|noprinter|offline|error
   app: { version:'0.2.0', versionCode:'—', serial:'vista previa' },
   print: { state:'IDLE', file:'—', pct:0, remain:0, layer:0, layers:0,
            nozzle:0, nozzleT:0, bed:0, bedT:0 },
@@ -30,6 +31,7 @@ function init(){
     try { Object.assign(S.cfg, JSON.parse(N.getConfig())); } catch(e){}
     try { Object.assign(S.app, JSON.parse(N.appInfo())); } catch(e){}
     S.mode = S.cfg.mode || 'lan';
+    S.net.state = S.cfg.ip ? 'connecting' : 'idle';
   }
   bindHeader(); bindNav();
   renderBanner(); renderTab();
@@ -43,23 +45,45 @@ function bindHeader(){
   $('#lightBtn').onclick = () => { S.light = !S.light; call('setLight', S.light); renderHeader(); };
   renderHeader();
 }
+// Estados visuales de conexión: clase del chip + etiqueta + ¿punto parpadeante?
+const NET = {
+  preview:    { cls:'info', txt:'Vista previa',          pulse:false },
+  idle:       { cls:'mut',  txt:'Sin configurar',        pulse:false },
+  connecting: { cls:'warn', txt:'Conectando…',           pulse:true  },
+  connected:  { cls:'ok',   txt:'Conectada',             pulse:false },
+  noprinter:  { cls:'err',  txt:'Impresora no encontrada',pulse:false },
+  offline:    { cls:'err',  txt:'Sin red',               pulse:false },
+  error:      { cls:'err',  txt:'Error de acceso',       pulse:false },
+};
 function renderHeader(){
   document.querySelectorAll('#connSeg button').forEach(b => {
     const on = b.dataset.mode === S.mode;
     b.classList.toggle('on', on);
-    b.style.background = on ? (S.mode==='cloud' ? '#0ea5e9' : 'var(--accent)') : 'transparent';
+    b.style.background = on ? (S.mode==='cloud' ? 'var(--cloud)' : 'var(--accent)') : 'transparent';
   });
   $('#lightBtn').style.background = S.light ? 'var(--accent)' : 'var(--card2)';
   $('#lightBtn').querySelector('svg').setAttribute('stroke', S.light ? '#0f1419' : '#8b98a5');
+  renderStatusChip();
+}
+function renderStatusChip(){
+  const chip = $('#statusChip'); if (!chip) return;
+  const s = NET[S.net.state] || NET.idle;
+  chip.className = 'status ' + s.cls;
+  chip.querySelector('.sdot').className = 'sdot' + (s.pulse ? ' pulse' : '');
+  $('#statusTxt').textContent = s.txt;
 }
 function renderBanner(){
   const b = $('#banner'); const cloud = S.mode === 'cloud';
-  b.style.background = cloud ? '#0b2a3a' : '#0e2a1a';
-  b.style.color = cloud ? '#8fd3f0' : '#8fe0b0';
-  const conn = S.connected ? '' : (inApp ? ' · sin conexión' : ' · vista previa');
-  b.textContent = (cloud
-    ? 'Nube · acceso remoto con tu cuenta Bambu · depende de los servidores de Bambu'
-    : 'LAN · todo local, sin internet · requiere Developer Mode en la impresora') + conn;
+  const s = NET[S.net.state] || NET.idle;
+  const dotCol = { ok:'var(--accent)', warn:'var(--warn)', err:'var(--danger)', info:'var(--cloud)', mut:'var(--mut)' }[s.cls];
+  b.style.background = cloud ? '#0b2233' : '#0d2318';
+  b.style.color = cloud ? '#9fd3ee' : '#9fe3bd';
+  b.style.borderColor = cloud ? 'rgba(14,165,233,.35)' : 'rgba(34,197,94,.3)';
+  const base = cloud
+    ? 'Nube · acceso remoto con tu cuenta Bambu'
+    : 'LAN · todo local · requiere Developer Mode en la P1S';
+  const extra = S.net.msg ? ' · ' + S.net.msg : '';
+  b.innerHTML = `<span class="bdot" style="background:${dotCol}"></span><span>${esc(base)}${esc(extra)}</span>`;
 }
 function bindNav(){
   document.querySelectorAll('#nav button').forEach(b => {
@@ -86,8 +110,13 @@ window.onPrinterReport = function(jsonStr){
   if (d.ams && d.ams.ams) S.ams = parseAms(d.ams);
   if (S.tab==='panel' || S.tab==='model' || S.tab==='control' || S.tab==='ams') renderTab();
 };
-window.onConnStatus = function(connected, msg){
-  S.connected = connected; renderBanner();
+// El lado nativo informa del estado. Firma nueva: (connected, msg, state).
+// state ∈ connecting|connected|noprinter|offline|error. Si no llega, se deduce.
+window.onConnStatus = function(connected, msg, state){
+  S.connected = !!connected;
+  S.net.state = state || (connected ? 'connected' : 'noprinter');
+  S.net.msg = msg || '';
+  renderHeader(); renderBanner();
   if (S.tab==='panel' || S.tab==='settings') renderTab();
 };
 function parseAms(ams){
@@ -131,8 +160,8 @@ function tPanel(){
     ${tempCard('Cama', m.bed, m.bedT)}
   </div>
   <div class="row">
-    <button class="qa" id="pBtn">${svgPause()}${printing?'Pausar':'Reanudar'}</button>
-    <button class="qa" id="sBtn">${svgStop()}<span style="color:var(--danger)">Parar</span></button>
+    <button class="qa pri" id="pBtn">${printing?svgPause():svgPlay()}${printing?'Pausar':'Reanudar'}</button>
+    <button class="qa danger" id="sBtn">${svgStop()}Parar</button>
     <button class="qa" id="goCam2">${svgCam()}Cámara</button>
   </div>`;
 }
@@ -167,13 +196,13 @@ function tControl(){
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
       <div></div>
       <button class="ax" data-ax="Y" data-d="10">↑</button>
-      <button class="ax" data-ax="Z" data-d="10" style="background:#2a3642">Z↑</button>
+      <button class="ax z" data-ax="Z" data-d="10">Z↑</button>
       <button class="ax" data-ax="X" data-d="-10">←</button>
-      <button class="ax" id="homeBtn" style="color:var(--accent)">⌂</button>
+      <button class="ax home" id="homeBtn">⌂</button>
       <button class="ax" data-ax="X" data-d="10">→</button>
       <div></div>
       <button class="ax" data-ax="Y" data-d="-10">↓</button>
-      <button class="ax" data-ax="Z" data-d="-10" style="background:#2a3642">Z↓</button>
+      <button class="ax z" data-ax="Z" data-d="-10">Z↓</button>
     </div>
   </div>`;
 }
@@ -254,7 +283,21 @@ function tCam(){
 
 function tSettings(){
   const c = S.cfg;
+  const s = NET[S.net.state] || NET.idle;
+  const dotCol = { ok:'var(--accent)', warn:'var(--warn)', err:'var(--danger)', info:'var(--cloud)', mut:'var(--mut)' }[s.cls];
   return `
+  <div class="card" style="padding:14px;margin-bottom:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <span class="dot" style="width:12px;height:12px;background:${dotCol};box-shadow:0 0 10px ${dotCol}"></span>
+        <div style="min-width:0">
+          <div style="font-size:15px;font-weight:800">${esc(s.txt)}</div>
+          <div style="font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(S.net.msg || (inApp?'':'Conecta la app a la impresora en modo LAN'))}</div>
+        </div>
+      </div>
+      <button id="reconnect" style="padding:9px 14px;border-radius:11px;background:var(--card2);border:1px solid var(--border);font-size:12px;font-weight:800;color:var(--accent)">Reconectar</button>
+    </div>
+  </div>
   <div class="card" style="padding:14px;margin-bottom:12px">
     <div style="font-size:13px;font-weight:700;margin-bottom:4px">Impresora (modo LAN)</div>
     <label>IP de la impresora</label><input id="f_ip" value="${esc(c.ip)}" placeholder="192.168.1.50">
@@ -288,9 +331,10 @@ function tSettings(){
 }
 
 // ---- helpers de render -------------------------------------------------
-function sw(key, on){ return `<button class="sw" data-sw="${key}" role="switch" aria-checked="${on}" style="background:${on?'var(--accent)':'#3a4650'}"><span style="left:${on?'22px':'3px'}"></span></button>`; }
+function sw(key, on){ return `<button class="sw" data-sw="${key}" role="switch" aria-checked="${on}" style="background:${on?'var(--accent)':'#3a4650'}"><span style="left:${on?'24px':'3px'}"></span></button>`; }
 function fmtMin(min){ if(!min) return '—'; const h=Math.floor(min/60), m=min%60; return h?`${h}:${String(m).padStart(2,'0')}`:`${m} min`; }
 function svgPause(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e6edf3" stroke-width="2"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'; }
+function svgPlay(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e6edf3" stroke-width="2" stroke-linejoin="round"><path d="M6 4l14 8-14 8V4z"/></svg>'; }
 function svgStop(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'; }
 function svgCam(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e6edf3" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>'; }
 
@@ -330,6 +374,7 @@ function wireTab(){
       S.cfg.orientation=$('#f_orient').value;
       call('saveConfig', S.cfg.ip, S.cfg.serial, S.cfg.access, S.mode);
       call('setOrientation', S.cfg.orientation);
+      if (inApp && S.cfg.ip){ S.net.state='connecting'; S.net.msg=''; renderHeader(); renderBanner(); renderTab(); }
       call('connect');
       toast('Guardado. Conectando…');
     };
@@ -338,6 +383,11 @@ function wireTab(){
       S.cfg.extcam=$('#f_extcam').value; S.cfg.slicer=$('#f_slicer').value;
       call('setExternalCam', S.cfg.extcam); call('setSlicerServer', S.cfg.slicer); toast('Guardado.');
     };
+    $('#reconnect') && ($('#reconnect').onclick = () => {
+      if (!inApp) { toast('Conexión disponible en la app instalada.'); return; }
+      S.net.state = 'connecting'; S.net.msg = ''; renderHeader(); renderBanner(); renderTab();
+      call('connect');
+    });
     $('#checkUpd') && ($('#checkUpd').onclick = () => inApp ? call('checkUpdate') : webCheckUpdate(true));
     document.querySelectorAll('[data-sw]').forEach(s => s.onclick = () => toggleSw(s.dataset.sw));
   }
