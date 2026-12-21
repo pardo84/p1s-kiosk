@@ -1,26 +1,28 @@
-name: Release (APK firmado + auto-update)
+name: Publicar versión
 
-# Publica una Release con el APK FIRMADO cada vez que subes una etiqueta vX.Y.Z.
-# La app instalada mira estas Releases y se auto-actualiza.
+# Igual que "Bajo y piano": cada cambio subido a main compila la APK FIRMADA,
+# le pone la siguiente versión y la publica como una Release nueva. La app
+# instalada lo detecta al abrirse y se auto-actualiza. NO hacen falta etiquetas:
+# es GitHub Actions quien crea la Release (gh release create con GITHUB_TOKEN).
 #
-# Requiere estos "secrets" en el repositorio (Settings → Secrets → Actions):
-#   KEYSTORE_BASE64     -> contenido de p1s-kiosk.jks en base64
-#   KEYSTORE_PASSWORD   -> contraseña del almacén
-#   KEY_ALIAS           -> kiosco
-#   KEY_PASSWORD        -> contraseña de la clave
-#
-# Para publicar una versión:   git tag v0.3.0 && git push origin v0.3.0
+# Requiere estos secrets (Settings > Secrets and variables > Actions):
+#   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 
 on:
   push:
-    tags: [ 'v*' ]
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
   workflow_dispatch:
 
 permissions:
-  contents: write   # crear la Release y subir el APK
+  contents: write    # crear la Release y subir el APK
+
+concurrency:
+  group: version
+  cancel-in-progress: false
 
 jobs:
-  release:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,29 +38,51 @@ jobs:
         with:
           packages: ''        # evita el paquete obsoleto 'tools' que rompe el setup
 
-      - name: Instalar componentes del SDK
+      - name: Componentes del SDK
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Restaurar keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Clave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Falta el secreto KEYSTORE_BASE64 (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
 
-      - name: Build release firmado
+      - name: Calcular versión
+        id: ver
+        run: |
+          # Las versiones 1..3 se compilaron a mano; la CI sigue a partir de la 4.
+          OFFSET=3
+          CODE=$((GITHUB_RUN_NUMBER + OFFSET))
+          NAME="0.2.$CODE"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Versión a publicar: v$NAME (código $CODE)"
+
+      - name: Compilar release firmado
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.9; fi
-          ./gradlew :app:assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "kiosco-p1s-${GITHUB_REF_NAME}.apk"
+          ./gradlew :app:assembleRelease --no-daemon \
+            -PversionNameOverride=${{ steps.ver.outputs.name }} \
+            -PversionCodeOverride=${{ steps.ver.outputs.code }}
+          cp app/build/outputs/apk/release/app-release.apk "kiosco-p1s-${{ steps.ver.outputs.name }}.apk"
 
-      - name: Publicar Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: kiosco-p1s-*.apk
-          name: ${{ github.ref_name }}
-          tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --pretty=%B > notas.txt
+          gh release create "v${{ steps.ver.outputs.name }}" \
+            "kiosco-p1s-${{ steps.ver.outputs.name }}.apk" \
+            --title "v${{ steps.ver.outputs.name }}" \
+            --notes-file notas.txt \
+            --latest

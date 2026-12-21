@@ -18,8 +18,10 @@ android {
         applicationId = "com.kiosco.p1s"
         minSdk = 26            // Android 8.0 — cubre moviles antiguos y el Oppo A78
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.1"
+        // La CI pasa la versión calculada (-PversionCodeOverride / -PversionNameOverride).
+        // En local se usan los valores por defecto de abajo.
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt() ?: 3
+        versionName = (project.findProperty("versionNameOverride") as String?) ?: "0.2.1"
         buildConfigField("String", "BUILD_SERIAL", "\"$buildSerial\"")
         // Repositorio desde el que la app busca actualizaciones (Releases de GitHub).
         buildConfigField("String", "UPDATE_OWNER", "\"${project.findProperty("UPDATE_OWNER") ?: "pardo84"}\"")
