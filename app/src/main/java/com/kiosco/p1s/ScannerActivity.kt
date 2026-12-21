@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -59,10 +60,13 @@ class ScannerActivity : AppCompatActivity() {
     private lateinit var rowSerial: TextView
     private lateinit var rowAccess: TextView
     private lateinit var useBtn: Button
+    private lateinit var torchBtn: Button
 
     private val exec = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     private var provider: ProcessCameraProvider? = null
+    private var camera: androidx.camera.core.Camera? = null
+    private var torchOn = false
 
     @Volatile private var ip: String? = null
     @Volatile private var serial: String? = null
@@ -102,6 +106,20 @@ class ScannerActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(match, match)
         }
         root.addView(previewView)
+
+        // Recuadro guia (transparente, con borde verde) para encuadrar la pantalla.
+        val guide = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(3), Color.parseColor("#B322C55E"))
+            }
+            layoutParams = FrameLayout.LayoutParams(match, dp(300)).apply {
+                gravity = Gravity.CENTER
+                marginStart = dp(26); marginEnd = dp(26)
+            }
+        }
+        root.addView(guide)
 
         val top = TextView(this).apply {
             text = "Apunta a la pantalla de la P1S\n(Ajustes → Red / WLAN · y Dispositivo)"
@@ -145,7 +163,39 @@ class ScannerActivity : AppCompatActivity() {
         btns.addView(cancel); btns.addView(useBtn)
         panel.addView(btns)
         root.addView(panel)
+
+        // Linterna (arriba a la derecha). Se muestra solo si el movil tiene flash.
+        torchBtn = Button(this).apply {
+            text = "🔦  Luz"; isAllCaps = false; textSize = 14f
+            setTextColor(Color.WHITE)
+            minWidth = 0; minHeight = 0
+            background = roundedBg(Color.parseColor("#80000000"), 22)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            stateListAnimator = null
+            visibility = View.GONE
+            setOnClickListener { toggleTorch() }
+            layoutParams = FrameLayout.LayoutParams(wrap, wrap).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(22); marginEnd = dp(14)
+            }
+        }
+        root.addView(torchBtn)
         return root
+    }
+
+    private fun roundedBg(color: Int, radiusDp: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radiusDp).toFloat()
+    }
+
+    private fun toggleTorch() {
+        val cam = camera ?: return
+        if (!cam.cameraInfo.hasFlashUnit()) return
+        torchOn = !torchOn
+        cam.cameraControl.enableTorch(torchOn)
+        torchBtn.text = if (torchOn) "🔦  Luz on" else "🔦  Luz"
+        torchBtn.background = roundedBg(
+            if (torchOn) Color.parseColor("#E022C55E") else Color.parseColor("#80000000"), 22)
+        torchBtn.setTextColor(if (torchOn) Color.parseColor("#0f1419") else Color.WHITE)
     }
 
     private fun row(label: String, parent: LinearLayout): TextView {
@@ -174,7 +224,10 @@ class ScannerActivity : AppCompatActivity() {
                 .build().also { it.setAnalyzer(exec, ::analyze) }
             try {
                 cp.unbindAll()
-                cp.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                camera = cp.bindToLifecycle(
+                    this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                torchBtn.visibility =
+                    if (camera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE else View.GONE
             } catch (e: Exception) { fail() }
         }, ContextCompat.getMainExecutor(this))
     }
