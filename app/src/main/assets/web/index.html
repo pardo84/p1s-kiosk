@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Kiosco P1S</title>
+<meta name="app-version" content="0.2.1" data-code="3" data-repo="pardo84/p1s-kiosk">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -32,6 +33,16 @@
     <button data-tab="files">Archivos</button>
     <button data-tab="cam">Cámara</button>
     <button data-tab="settings">Ajustes</button>
+  </div>
+
+  <div class="upd" id="upd" hidden role="dialog" aria-labelledby="updT">
+    <b id="updT">Hay una versión nueva</b>
+    <div class="updNotes" id="updN"></div>
+    <div class="updMsg" id="updMsg" aria-live="polite"></div>
+    <div class="updRow">
+      <button class="pri" id="updGo">Actualizar ahora</button>
+      <button id="updLater">Más tarde</button>
+    </div>
   </div>
 
   <script src="viewer.js"></script>

@@ -338,7 +338,7 @@ function wireTab(){
       S.cfg.extcam=$('#f_extcam').value; S.cfg.slicer=$('#f_slicer').value;
       call('setExternalCam', S.cfg.extcam); call('setSlicerServer', S.cfg.slicer); toast('Guardado.');
     };
-    $('#checkUpd') && ($('#checkUpd').onclick = () => inApp ? call('checkUpdate') : alert('La búsqueda de actualizaciones funciona en la app instalada.'));
+    $('#checkUpd') && ($('#checkUpd').onclick = () => inApp ? call('checkUpdate') : webCheckUpdate(true));
     document.querySelectorAll('[data-sw]').forEach(s => s.onclick = () => toggleSw(s.dataset.sw));
   }
 }
@@ -350,4 +350,63 @@ function toggleSw(key){
 function go(tab){ S.tab=tab; document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on', x.dataset.tab===tab)); renderTab(); }
 function toast(msg){ if(inApp) call('log', msg); else console.log(msg); }
 
-document.addEventListener('DOMContentLoaded', init);
+// ---- Auto-actualización (patrón portado de "Bajo y piano") --------------
+// El flujo NATIVO robusto sigue en Updater.kt (DownloadManager + instalación).
+// Esto añade: banner en pantalla y, sin puente nativo, abrir la página de
+// releases. Versión y repo salen del <meta name="app-version">.
+const VER = (() => {
+  const v = document.querySelector('meta[name=app-version]');
+  const name = v ? v.content : (S.app.version || '');
+  return { name, repo: v ? (v.dataset.repo || '') : '', busy:false, rel:null };
+})();
+function verNewer(remote, local){
+  const r=(''+remote).replace(/^v/,'').split('.').map(x=>parseInt(x,10)||0);
+  const l=(''+local).replace(/^v/,'').split('.').map(x=>parseInt(x,10)||0);
+  for(let i=0;i<Math.max(r.length,l.length);i++){ const a=r[i]||0,b=l[i]||0; if(a!==b) return a>b; }
+  return false;
+}
+async function webCheckUpdate(force){
+  if(!VER.repo || !/^[\w.-]+\/[\w.-]+$/.test(VER.repo)){ if(force) toastUi('Repositorio de actualizaciones no configurado.'); return; }
+  if(VER.busy) return; VER.busy=true;
+  try{
+    const r=await fetch(`https://api.github.com/repos/${VER.repo}/releases/latest`,{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});
+    if(!r.ok){ if(force) toastUi(r.status===404?'Aún no hay ninguna versión publicada.':'No se pudo comprobar.'); return; }
+    const j=await r.json();
+    const local=inApp ? (S.app.version||VER.name) : VER.name;
+    if(!verNewer(j.tag_name, local)){ if(force) toastUi(`Ya tienes la última versión (v${local}).`); return; }
+    const page=`https://github.com/${VER.repo}/releases/latest`;
+    const apk=(j.assets||[]).find(a=>/\.apk$/i.test(a.name));
+    VER.rel={ title:String(j.name||j.tag_name), notes:String(j.body||'').slice(0,600), apk:apk?apk.browser_download_url:null, page, local };
+    showUpdBanner();
+  }catch(e){ if(force) toastUi('No se pudo comprobar actualizaciones.'); }
+  finally{ VER.busy=false; }
+}
+function showUpdBanner(){
+  const r=VER.rel, b=$('#upd'); if(!r||!b) return;
+  $('#updT').textContent='Hay una versión nueva: '+r.title;
+  $('#updN').textContent=r.notes||'Mejoras y correcciones.';
+  $('#updMsg').textContent=`Tienes la v${r.local}.`;
+  b.hidden=false;
+}
+function toastUi(msg){ // aviso breve usando el propio banner
+  const b=$('#upd'); if(!b){ toast(msg); return; }
+  $('#updT').textContent='Actualizaciones'; $('#updN').textContent=''; $('#updMsg').textContent=msg;
+  VER.rel=null; b.hidden=false;
+}
+function wireUpd(){
+  const b=$('#upd'); if(!b) return;
+  $('#updGo').onclick=()=>{
+    if(!VER.rel){ b.hidden=true; return; }
+    if(inApp){ call('checkUpdate'); b.hidden=true; }           // instalación nativa robusta
+    else if(VER.rel.page){ window.open(VER.rel.page,'_blank'); } // navegador: página de releases
+  };
+  $('#updLater').onclick=()=>{ b.hidden=true; };
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  init();
+  wireUpd();
+  // En vista previa (sin puente nativo) comprobamos desde JS, como "Bajo y piano".
+  // En la app instalada, Updater.kt ya comprueba al arrancar.
+  if(!inApp) setTimeout(()=>webCheckUpdate(false), 1500);
+});

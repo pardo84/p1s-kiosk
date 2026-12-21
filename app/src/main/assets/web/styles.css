@@ -34,3 +34,17 @@ label{font-size:12px;color:var(--mut);display:block;margin:12px 0 5px}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
 canvas{display:block;width:100%;background:linear-gradient(135deg,#1f2a33,#12181e);border-radius:14px}
 .landscape main{display:flex;gap:12px}
+
+/* Banner de actualización (patrón portado de "Bajo y piano") */
+.upd{position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));
+  width:min(560px,calc(100% - 28px));background:var(--card2);border:1px solid var(--border);
+  border-radius:16px;padding:16px;box-shadow:0 12px 44px rgba(0,0,0,.55);z-index:50;
+  display:flex;flex-direction:column;gap:10px}
+.upd[hidden]{display:none}
+.upd b{font-size:15px}
+.upd .updNotes{font-size:13px;color:var(--mut);max-height:92px;overflow:auto;white-space:pre-line}
+.upd .updMsg{font-size:12px;color:var(--mut)}
+.upd .updRow{display:flex;gap:10px}
+.upd button{min-height:42px;border-radius:12px;padding:0 16px;font-weight:700;background:var(--card);color:var(--tx)}
+.upd button.pri{background:var(--accent);color:#06240f}
+.upd button:disabled{opacity:.5}
