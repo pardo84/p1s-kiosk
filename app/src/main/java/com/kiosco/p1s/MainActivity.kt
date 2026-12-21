@@ -17,6 +17,9 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -31,6 +34,11 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     private lateinit var presence: PresenceManager
     private lateinit var updater: Updater
     private lateinit var scanLauncher: ActivityResultLauncher<Intent>
+
+    private val cloud = BambuCloud()
+    private var pendingCloudKind = ""   // "verifyCode" | "tfa"
+    private var pendingTfaKey = ""
+    private var pendingEmail = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +139,70 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
 
     override fun scanConfig(target: String) = runOnUiThread {
         scanLauncher.launch(Intent(this, ScannerActivity::class.java).putExtra("target", target))
+    }
+
+    // ---- Modo Nube (cuenta Bambu) -----------------------------------------
+
+    override fun cloudLogin(email: String, password: String) {
+        pendingEmail = email
+        pushStatus(false, "Iniciando sesión en Bambu…", "connecting")
+        lifecycleScope.launch(Dispatchers.IO) { handleLogin(cloud.login(prefs.cloudRegion, email, password)) }
+    }
+
+    override fun cloudLoginCode(code: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val r = if (pendingCloudKind == "tfa")
+                cloud.loginWithTfa(prefs.cloudRegion, pendingTfaKey, code)
+            else cloud.loginWithCode(prefs.cloudRegion, pendingEmail, code)
+            handleLogin(r)
+        }
+    }
+
+    private fun handleLogin(r: BambuCloud.LoginResult) {
+        when (r) {
+            is BambuCloud.LoginResult.Success -> {
+                prefs.cloudEmail = pendingEmail
+                prefs.cloudToken = r.token
+                prefs.cloudUser = r.mqttUser
+                pendingCloudKind = ""; pendingTfaKey = ""
+                val devs = try { cloud.bindList(prefs.cloudRegion, r.token) } catch (e: Exception) { JSONArray() }
+                if (prefs.serial.isBlank() && devs.length() == 1)
+                    prefs.serial = devs.getJSONObject(0).optString("dev_id")
+                pushCloud("onCloudLogin", JSONObject()
+                    .put("status", "ok").put("email", pendingEmail)
+                    .put("serial", prefs.serial).put("devices", devs))
+                if (prefs.mode == "cloud" && prefs.serial.isNotBlank())
+                    mqtt.connectCloud(cloud.mqttHost(prefs.cloudRegion), prefs.cloudUser, prefs.cloudToken, prefs.serial)
+            }
+            is BambuCloud.LoginResult.NeedCode -> {
+                pendingCloudKind = r.kind; pendingTfaKey = r.tfaKey
+                if (r.kind == "verifyCode") cloud.sendVerifyCode(prefs.cloudRegion, pendingEmail)
+                val msg = if (r.kind == "tfa") "Introduce el código de tu app de autenticación (2FA)."
+                          else "Te hemos enviado un código al correo. Introdúcelo aquí."
+                pushCloud("onCloudLogin", JSONObject().put("status", "needCode").put("kind", r.kind).put("msg", msg))
+            }
+            is BambuCloud.LoginResult.Error -> {
+                pushStatus(false, r.msg, "error")
+                pushCloud("onCloudLogin", JSONObject().put("status", "error").put("msg", r.msg))
+            }
+        }
+    }
+
+    override fun cloudConnect() {
+        if (prefs.cloudToken.isBlank()) { toast("Inicia sesión en tu cuenta Bambu (Ajustes)."); return }
+        if (prefs.serial.isBlank()) { toast("Elige una impresora de tu cuenta."); return }
+        mqtt.connectCloud(cloud.mqttHost(prefs.cloudRegion), prefs.cloudUser, prefs.cloudToken, prefs.serial)
+    }
+
+    override fun cloudLogout() {
+        prefs.clearCloud(); pendingCloudKind = ""; pendingTfaKey = ""
+        mqtt.disconnect()
+        pushCloud("onCloudLogin", JSONObject().put("status", "loggedOut"))
+    }
+
+    private fun pushCloud(fn: String, payload: JSONObject) = runOnUiThread {
+        val s = payload.toString().replace("\\", "\\\\").replace("'", "\\'")
+        web.evaluateJavascript("window.$fn && window.$fn('$s')", null)
     }
 
     override fun toast(msg: String) = runOnUiThread {

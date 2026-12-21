@@ -48,4 +48,31 @@ class Prefs(ctx: Context) {
     var slicerServer: String
         get() = sp.getString("slicer", "") ?: ""
         set(v) = sp.edit().putString("slicer", v).apply()
+
+    // ---- Modo Nube (cuenta Bambu, control remoto) --------------------------
+
+    /** Region de la cuenta Bambu: "global" o "china". */
+    var cloudRegion: String
+        get() = sp.getString("cloud_region", "global") ?: "global"
+        set(v) = sp.edit().putString("cloud_region", v).apply()
+
+    /** Correo de la cuenta Bambu con la que se inicio sesion. */
+    var cloudEmail: String
+        get() = sp.getString("cloud_email", "") ?: ""
+        set(v) = sp.edit().putString("cloud_email", v).apply()
+
+    /** Token de acceso (JWT) de la nube de Bambu. Es la contrasena del MQTT en nube. */
+    var cloudToken: String
+        get() = sp.getString("cloud_token", "") ?: ""
+        set(v) = sp.edit().putString("cloud_token", v).apply()
+
+    /** Usuario MQTT de la nube (u_<id>, extraido del token). */
+    var cloudUser: String
+        get() = sp.getString("cloud_user", "") ?: ""
+        set(v) = sp.edit().putString("cloud_user", v).apply()
+
+    /** Borra la sesion de la nube. */
+    fun clearCloud() {
+        sp.edit().remove("cloud_email").remove("cloud_token").remove("cloud_user").apply()
+    }
 }

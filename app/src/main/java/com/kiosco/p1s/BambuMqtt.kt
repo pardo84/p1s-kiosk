@@ -96,6 +96,51 @@ class BambuMqtt(
         }
     }
 
+    /**
+     * Conexion por la NUBE de Bambu (control remoto). Mismo protocolo de topicos
+     * (device/{serial}/report|request) pero contra el broker en la nube, con el
+     * usuario u_<id> y el token JWT como contrasena.
+     */
+    fun connectCloud(mqttHost: String, mqttUser: String, token: String, serial: String) {
+        this.serial = serial
+        scope.launch(Dispatchers.IO) {
+            try {
+                disconnectInternal()
+                onStatus(false, "Conectando con la nube de Bambu…", "connecting")
+                if (!hasNetwork()) { onStatus(false, "El dispositivo no tiene red", "offline"); return@launch }
+                if (mqttUser.isBlank() || token.isBlank()) {
+                    onStatus(false, "Sesión de la nube no válida, vuelve a iniciar sesión", "error")
+                    return@launch
+                }
+
+                val uri = "ssl://$mqttHost:8883"
+                val c = MqttClient(uri, MqttClient.generateClientId(), MemoryPersistence())
+                val opts = MqttConnectOptions().apply {
+                    userName = mqttUser
+                    password = token.toCharArray()
+                    isCleanSession = true
+                    connectionTimeout = 10
+                    keepAliveInterval = 30
+                    isAutomaticReconnect = true
+                    socketFactory = trustAllSocketFactory()
+                    isHttpsHostnameVerificationEnabled = false
+                }
+                c.connect(opts)
+                client = c
+                c.subscribe("device/$serial/report", 0, IMqttMessageListener { _, message ->
+                    handleMessage(message)
+                })
+                connected = true
+                onStatus(true, "Conectada (nube)", "connected")
+                requestFullStatus()
+            } catch (e: Exception) {
+                connected = false
+                Log.e(TAG, "cloud connect error", e)
+                onStatus(false, "Error de acceso a la nube: ${e.message}", "error")
+            }
+        }
+    }
+
     private fun handleMessage(message: MqttMessage) {
         try {
             val json = JSONObject(String(message.payload))

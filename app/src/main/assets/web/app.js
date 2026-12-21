@@ -10,6 +10,7 @@ const S = {
   cfg: { ip:'', serial:'', access:'', orientation:'auto', presence:true, ai:false, extcam:'', slicer:'' },
   connected: false,
   net: { state: 'preview', msg: '' },   // preview|idle|connecting|connected|noprinter|offline|error
+  cloud: { email:'', loggedIn:false, region:'global', pending:null, msg:'', devices:[] },
   app: { version:'0.2.0', versionCode:'—', serial:'vista previa' },
   print: { state:'IDLE', file:'—', pct:0, remain:0, layer:0, layers:0,
            nozzle:0, nozzleT:0, bed:0, bedT:0 },
@@ -30,8 +31,10 @@ function init(){
   if (inApp) {
     try { Object.assign(S.cfg, JSON.parse(N.getConfig())); } catch(e){}
     try { Object.assign(S.app, JSON.parse(N.appInfo())); } catch(e){}
+    try { if (N.getCloudInfo) Object.assign(S.cloud, JSON.parse(N.getCloudInfo())); } catch(e){}
     S.mode = S.cfg.mode || 'lan';
-    S.net.state = S.cfg.ip ? 'connecting' : 'idle';
+    const cloudReady = S.mode === 'cloud' && S.cloud.loggedIn && !!S.cfg.serial;
+    S.net.state = (cloudReady || (S.mode !== 'cloud' && S.cfg.ip)) ? 'connecting' : 'idle';
   } else {
     // En el navegador (vista previa) tomamos la versión del propio <meta>.
     const mv = document.querySelector('meta[name=app-version]');
@@ -39,7 +42,8 @@ function init(){
   }
   bindHeader(); bindNav();
   renderBanner(); renderTab();
-  if (inApp && S.cfg.ip) call('connect');
+  const cloudReady = S.mode === 'cloud' && S.cloud.loggedIn && !!S.cfg.serial;
+  if (inApp && (cloudReady || (S.mode !== 'cloud' && S.cfg.ip))) call('connect');
 }
 
 function bindHeader(){
@@ -312,6 +316,7 @@ function tSettings(){
     <div style="font-size:11px;color:var(--mut);margin-top:8px;line-height:1.5">Apunta la cámara a <b style="color:var(--tx)">Ajustes → Red</b> y <b style="color:var(--tx)">Dispositivo</b> de la P1S: la IP, el nº de serie y el código se rellenan solos.</div>
     <button class="primary" id="saveConn" style="margin-top:14px">Guardar y conectar</button>
   </div>
+  ${cloudCard()}
   <div class="card" style="padding:14px;margin-bottom:12px">
     <div style="font-size:13px;font-weight:700;margin-bottom:8px">Pantalla</div>
     <label>Orientación</label>
@@ -341,6 +346,51 @@ function tSettings(){
     <div style="font-size:11px;color:var(--mut);margin-top:8px">Serie de compilación: <b style="color:var(--tx)">${esc(S.app.serial)}</b></div>
     <button class="primary ghost" id="checkUpd" style="margin-top:14px">Buscar actualizaciones</button>
     <div style="font-size:11px;color:#6b7785;margin-top:10px;line-height:1.5">Se actualiza sola desde GitHub al abrir la app. Bambu Dashboard · com.kiosco.p1s</div>
+  </div>`;
+}
+
+// Tarjeta de la cuenta Bambu (modo Nube / control remoto).
+function cloudCard(){
+  const cl = S.cloud;
+  let inner;
+  if (cl.pending){
+    inner = `
+      <div style="font-size:12px;color:var(--mut);margin-bottom:10px;line-height:1.5">${esc(cl.msg||'Introduce el código de verificación.')}</div>
+      <label>Código de verificación</label>
+      <input id="c_code" inputmode="numeric" autocomplete="one-time-code" placeholder="Código recibido">
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="cloudCancel" style="flex:1;padding:12px;border-radius:12px;background:var(--card2);border:1px solid var(--border);color:var(--tx);font-weight:700">Cancelar</button>
+        <button class="primary" id="cloudCode" style="flex:1;margin:0">Validar código</button>
+      </div>`;
+  } else if (cl.loggedIn){
+    const devs = cl.devices || [];
+    const list = devs.length ? devs.map(d => {
+      const sn = d.dev_id || d.serial || '';
+      const on = d.online ? 'var(--accent)' : 'var(--mut)';
+      const sel = sn === S.cfg.serial;
+      return `<button class="cdev" data-sn="${esc(sn)}" style="width:100%;text-align:left;display:flex;align-items:center;gap:10px;padding:12px;margin-top:8px;border-radius:12px;background:${sel?'rgba(34,197,94,.14)':'var(--card2)'};border:1px solid ${sel?'var(--accent)':'var(--border)'};color:var(--tx)">
+        <span class="dot" style="width:9px;height:9px;background:${on}"></span>
+        <span style="flex:1;min-width:0"><b>${esc(d.name||d.dev_model_name||'Impresora')}</b><br><span style="font-size:11px;color:var(--mut)">${esc(sn)}</span></span>
+        ${sel?'<span style="color:var(--accent);font-weight:800">✓</span>':''}
+      </button>`;
+    }).join('') : `<div style="font-size:12px;color:var(--mut);margin-top:4px">Impresora seleccionada: <b style="color:var(--tx)">${esc(S.cfg.serial||'—')}</b></div>`;
+    inner = `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span class="dot" style="width:9px;height:9px;background:var(--accent)"></span><span style="font-size:13px">Sesión: <b>${esc(cl.email||'cuenta Bambu')}</b></span></div>
+      ${list}
+      <button class="primary" id="cloudConnect" style="margin-top:14px">Conectar por la nube</button>
+      <button id="cloudLogout" style="width:100%;margin-top:10px;padding:11px;border-radius:12px;background:transparent;border:1px solid var(--border);color:var(--danger);font-weight:700">Cerrar sesión</button>`;
+  } else {
+    inner = `
+      <label>Región</label>
+      <select id="c_region"><option value="global"${cl.region!=='china'?' selected':''}>Global (fuera de China)</option><option value="china"${cl.region==='china'?' selected':''}>China</option></select>
+      <label>Correo de la cuenta Bambu</label><input id="c_email" type="email" autocomplete="username" value="${esc(cl.email||'')}" placeholder="tucorreo@ejemplo.com">
+      <label>Contraseña</label><input id="c_pass" type="password" autocomplete="current-password" placeholder="••••••••">
+      <button class="primary" id="cloudLogin" style="margin-top:14px">Iniciar sesión</button>
+      <div style="font-size:11px;color:var(--mut);margin-top:10px;line-height:1.5">Control remoto desde cualquier lugar vía los servidores de Bambu. Puede pedir un <b style="color:var(--tx)">código</b> enviado a tu correo (o de tu app de autenticación 2FA).</div>`;
+  }
+  return `<div class="card" style="padding:14px;margin-bottom:12px">
+    <div style="font-size:13px;font-weight:700;margin-bottom:10px">☁ Cuenta Bambu · control remoto</div>
+    ${inner}
   </div>`;
 }
 
@@ -408,9 +458,54 @@ function wireTab(){
       if (!inApp) { toast('El escaneo con cámara está disponible en la app instalada.'); return; }
       toast('Abriendo cámara…'); call('scanConfig', 'all');
     });
+    // ---- Cuenta Bambu (modo Nube) ----
+    $('#c_region') && ($('#c_region').onchange = () => { S.cloud.region=$('#c_region').value; call('setCloudRegion', S.cloud.region); });
+    $('#cloudLogin') && ($('#cloudLogin').onclick = () => {
+      const em=($('#c_email').value||'').trim(), pw=$('#c_pass').value||'';
+      if(!em||!pw){ toast('Introduce correo y contraseña.'); return; }
+      if(!inApp){ toast('El control por la nube está disponible en la app instalada.'); return; }
+      S.cloud.email=em; call('setCloudRegion', S.cloud.region); toast('Iniciando sesión…'); call('cloudLogin', em, pw);
+    });
+    $('#cloudCode') && ($('#cloudCode').onclick = () => {
+      const code=($('#c_code').value||'').trim(); if(!code){ toast('Introduce el código.'); return; }
+      toast('Validando…'); call('cloudLoginCode', code);
+    });
+    $('#cloudCancel') && ($('#cloudCancel').onclick = () => { S.cloud.pending=null; S.cloud.msg=''; renderTab(); });
+    $('#cloudLogout') && ($('#cloudLogout').onclick = () => { if(confirm('¿Cerrar sesión de la cuenta Bambu?')) call('cloudLogout'); });
+    $('#cloudConnect') && ($('#cloudConnect').onclick = () => {
+      if(!S.cfg.serial){ toast('Elige una impresora de tu cuenta.'); return; }
+      S.mode='cloud'; call('saveConfig', S.cfg.ip, S.cfg.serial, S.cfg.access, 'cloud');
+      S.net.state='connecting'; S.net.msg=''; renderHeader(); renderBanner(); renderTab(); call('connect');
+    });
+    document.querySelectorAll('.cdev').forEach(b => b.onclick = () => {
+      S.cfg.serial=b.dataset.sn; S.mode='cloud';
+      call('saveConfig', S.cfg.ip, S.cfg.serial, S.cfg.access, 'cloud'); renderTab();
+    });
     document.querySelectorAll('[data-sw]').forEach(s => s.onclick = () => toggleSw(s.dataset.sw));
   }
 }
+
+/* Resultado del login en la nube de Bambu (lo invoca la app nativa). */
+window.onCloudLogin = function(jsonStr){
+  let d = {}; try { d = JSON.parse(jsonStr); } catch(e){}
+  if (d.status === 'ok'){
+    S.cloud.loggedIn = true; S.cloud.pending = null; S.cloud.msg = '';
+    if (d.email) S.cloud.email = d.email;
+    if (d.devices) S.cloud.devices = d.devices;
+    if (d.serial) S.cfg.serial = d.serial;
+    toast('Sesión iniciada en Bambu.');
+  } else if (d.status === 'needCode'){
+    S.cloud.pending = d.kind || 'verifyCode'; S.cloud.msg = d.msg || '';
+    toast(d.msg || 'Introduce el código de verificación.');
+  } else if (d.status === 'loggedOut'){
+    S.cloud = { email:'', loggedIn:false, region:S.cloud.region, pending:null, msg:'', devices:[] };
+    toast('Sesión cerrada.');
+  } else {
+    S.cloud.pending = null; S.cloud.msg = d.msg || 'Error';
+    toast(d.msg || 'No se pudo iniciar sesión.');
+  }
+  if (S.tab === 'settings') renderTab();
+};
 
 /* Resultado del escaner de camara (lo invoca la app nativa). Rellena los campos
    detectados, guarda y, si estan los tres, conecta. */

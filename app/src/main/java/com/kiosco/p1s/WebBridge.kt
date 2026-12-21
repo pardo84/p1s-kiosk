@@ -19,6 +19,10 @@ class WebBridge(
         fun openMakerWorld()
         fun checkUpdate()
         fun scanConfig(target: String)
+        fun cloudLogin(email: String, password: String)
+        fun cloudLoginCode(code: String)
+        fun cloudConnect()
+        fun cloudLogout()
         fun toast(msg: String)
     }
 
@@ -56,6 +60,20 @@ class WebBridge(
     @JavascriptInterface fun setExternalCam(url: String) { prefs.externalCamUrl = url.trim() }
     @JavascriptInterface fun setSlicerServer(url: String) { prefs.slicerServer = url.trim() }
 
+    // ---- Modo Nube (cuenta Bambu) -----------------------------------------
+
+    @JavascriptInterface fun setCloudRegion(region: String) { prefs.cloudRegion = region }
+    @JavascriptInterface fun getCloudInfo(): String = JSONObject()
+        .put("email", prefs.cloudEmail)
+        .put("loggedIn", prefs.cloudToken.isNotBlank())
+        .put("region", prefs.cloudRegion)
+        .toString()
+
+    @JavascriptInterface fun cloudLogin(email: String, password: String) =
+        ui.cloudLogin(email.trim(), password)
+    @JavascriptInterface fun cloudLoginCode(code: String) = ui.cloudLoginCode(code.trim())
+    @JavascriptInterface fun cloudLogout() = ui.cloudLogout()
+
     @JavascriptInterface
     fun setOrientation(mode: String) {
         prefs.orientation = mode
@@ -74,6 +92,7 @@ class WebBridge(
 
     @JavascriptInterface
     fun connect() {
+        if (prefs.mode == "cloud") { ui.cloudConnect(); return }
         if (prefs.printerIp.isEmpty() || prefs.serial.isEmpty() || prefs.accessCode.isEmpty()) {
             ui.toast("Faltan datos de la impresora (IP, nº de serie o código de acceso).")
             return
