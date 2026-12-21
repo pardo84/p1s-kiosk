@@ -33,12 +33,19 @@ android {
     // Si no hay clave, la release se firma con la debug (solo para pruebas locales).
     signingConfigs {
         create("release") {
-            val storePath = System.getenv("KEYSTORE_FILE") ?: (project.findProperty("KEYSTORE_FILE") as String?)
+            // Toma un valor de entorno o de gradle.properties, tratando "" como ausente.
+            fun cfg(name: String): String? =
+                System.getenv(name)?.takeIf { it.isNotBlank() }
+                    ?: (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+            val storePath = cfg("KEYSTORE_FILE")
             if (storePath != null && file(storePath).exists()) {
+                // Como en "Bajo y piano": basta UNA contraseña. El alias por defecto es
+                // "kiosco" y, si no se da KEY_PASSWORD, se usa la del almacén.
+                val ksPass = cfg("KEYSTORE_PASSWORD")
                 storeFile = file(storePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: project.findProperty("KEYSTORE_PASSWORD") as String?
-                keyAlias = System.getenv("KEY_ALIAS") ?: project.findProperty("KEY_ALIAS") as String?
-                keyPassword = System.getenv("KEY_PASSWORD") ?: project.findProperty("KEY_PASSWORD") as String?
+                storePassword = ksPass
+                keyAlias = cfg("KEY_ALIAS") ?: "kiosco"
+                keyPassword = cfg("KEY_PASSWORD") ?: ksPass
             }
         }
     }

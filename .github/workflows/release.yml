@@ -46,12 +46,23 @@ jobs:
       - name: Clave de firma
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
             echo "::error::Falta el secreto KEYSTORE_BASE64 (Settings > Secrets and variables > Actions)."
             exit 1
           fi
+          if [ -z "$KS_PASS" ]; then
+            echo "::error::Falta el secreto KEYSTORE_PASSWORD."
+            exit 1
+          fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # Verificación temprana: la contraseña debe abrir el keystore.
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" >/dev/null 2>&1; then
+            echo "::error::KEYSTORE_PASSWORD no coincide con KEYSTORE_BASE64. Vuelve a poner AMBOS secrets desde los archivos NUEVOS (p1s-kiosk.jks.base64 y la contraseña nueva); no mezcles con los del primer envío."
+            exit 1
+          fi
+          echo "Keystore verificado correctamente."
 
       - name: Calcular versión
         id: ver
