@@ -105,6 +105,8 @@ window.onPrinterReport = function(jsonStr){
   let d; try { d = JSON.parse(jsonStr); } catch(e){ return; }
   const p = d.print || {};
   const m = S.print;
+  // La impresora confirma o rechaza las ordenes: si rechaza, lo mostramos.
+  if (p.result === 'fail' && p.reason && p.reason !== 'success') toast('La impresora rechazó la orden: ' + p.reason);
   if ('gcode_state' in p) m.state = p.gcode_state;
   if ('mc_percent' in p) m.pct = +p.mc_percent;
   if ('mc_remaining_time' in p) m.remain = +p.mc_remaining_time;
@@ -273,7 +275,8 @@ function tCam(){
   const ext = S.cfg.extcam;
   const body = ext
     ? `<img src="${esc(ext)}" style="width:100%;height:300px;object-fit:cover;border-radius:14px" alt="Cámara externa">`
-    : `<canvas style="height:300px"></canvas>`;
+    : `<img id="camImg" alt="Cámara P1S" style="width:100%;height:300px;object-fit:cover;background:#0b0f14;display:block">
+       <div id="camState" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:var(--mut);font-size:13px">Conectando con la cámara…</div>`;
   return `
   <div class="card" style="padding:0;overflow:hidden;margin-bottom:12px;position:relative">
     ${body}
@@ -425,7 +428,7 @@ function wireTab(){
     const cv = $('#cv'); if (cv){ viewer = new GcodeViewer(cv); viewer.setProgressPct(S.print.pct); }
   }
   if (S.tab==='cam'){
-    const cv = $('#view canvas'); if (cv) new GcodeViewer(cv); // placeholder visual
+    if (inApp && !S.cfg.extcam) call('startCamera');
     const s = document.querySelector('[data-sw="ai"]'); s && (s.onclick = () => toggleSw('ai'));
   }
   if (S.tab==='files'){
@@ -536,7 +539,16 @@ function toggleSw(key){
   else if (key==='presence'){ S.cfg.presence=!S.cfg.presence; call('setPresenceWake', S.cfg.presence); }
   renderTab();
 }
-function go(tab){ S.tab=tab; document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on', x.dataset.tab===tab)); renderTab(); }
+function go(tab){
+  if (S.tab === 'cam' && tab !== 'cam') call('stopCamera');   // no gastar la camara fuera de su pestaña
+  S.tab=tab; document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on', x.dataset.tab===tab)); renderTab();
+}
+// Fotogramas de la camara (los envia la app nativa, ~1 img/s).
+window.onCam = function(kind, data){
+  const im = $('#camImg'); const st = $('#camState');
+  if (kind === 'frame' && im){ im.src = 'data:image/jpeg;base64,' + data; if (st) st.style.display = 'none'; }
+  else if (kind === 'error' && st){ st.textContent = data; st.style.display = ''; }
+};
 function toast(msg){ if(inApp) call('log', msg); else console.log(msg); }
 
 // ---- Auto-actualización (patrón portado de "Bajo y piano") --------------

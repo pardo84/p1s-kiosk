@@ -99,6 +99,38 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
         web.evaluateJavascript("window.onPrinterReport && window.onPrinterReport('$safe')", null)
     }
 
+    // ---- Camara de la P1S (LAN) -------------------------------------------
+
+    private var camJob: kotlinx.coroutines.Job? = null
+
+    override fun startCamera() {
+        if (prefs.mode != "lan" || prefs.printerIp.isBlank() || prefs.accessCode.isBlank()) {
+            pushCam("error", "La cámara de la P1S solo está disponible en modo LAN.")
+            return
+        }
+        camJob?.cancel()
+        camJob = lifecycleScope.launch {
+            try {
+                CameraClient(prefs.printerIp, prefs.accessCode, prefs.serial).frames()
+                    .collect { jpeg ->
+                        pushCam("frame", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+                    }
+            } catch (e: Exception) {
+                pushCam("error", "No se pudo abrir la cámara: ${e.message ?: "sin respuesta"}")
+            }
+        }
+    }
+
+    override fun stopCamera() {
+        camJob?.cancel()
+        camJob = null
+    }
+
+    private fun pushCam(kind: String, data: String) = runOnUiThread {
+        val safe = data.replace("\\", "\\\\").replace("'", "\\'")
+        web.evaluateJavascript("window.onCam && window.onCam('$kind', '$safe')", null)
+    }
+
     private fun pushStatus(connected: Boolean, msg: String, state: String) = runOnUiThread {
         val m = msg.replace("\\", "\\\\").replace("'", "\\'")
         val s = state.replace("'", "\\'")
@@ -247,6 +279,7 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     override fun onPause() {
         super.onPause()
         presence.stop()
+        stopCamera()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

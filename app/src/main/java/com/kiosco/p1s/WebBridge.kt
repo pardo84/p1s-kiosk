@@ -23,8 +23,14 @@ class WebBridge(
         fun cloudLoginCode(code: String)
         fun cloudConnect()
         fun cloudLogout()
+        fun startCamera()
+        fun stopCamera()
         fun toast(msg: String)
     }
+
+    /** Camara de la P1S (solo LAN): la pestaña Camara pide y para el stream. */
+    @JavascriptInterface fun startCamera() = ui.startCamera()
+    @JavascriptInterface fun stopCamera() = ui.stopCamera()
 
     // ---- Configuracion -----------------------------------------------------
 

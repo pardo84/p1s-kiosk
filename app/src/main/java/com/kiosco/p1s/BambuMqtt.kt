@@ -203,8 +203,7 @@ class BambuMqtt(
 
     fun home() = gcode("G28")
     fun moveAxis(axis: String, deltaMm: Int, feed: Int = 3000) {
-        // Movimiento relativo seguro
-        gcode("M211 S0")             // (en impresoras Bambu el limite se gestiona en firmware)
+        // Movimiento relativo. No se usa M211: desactivaria los limites de software.
         gcode("G91")
         gcode("G1 $axis$deltaMm F$feed")
         gcode("G90")
