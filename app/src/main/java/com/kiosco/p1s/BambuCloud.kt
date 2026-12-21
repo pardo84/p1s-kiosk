@@ -137,9 +137,12 @@ class BambuCloud {
         }
     } catch (e: Exception) { "" }
 
-    /** Plan B: si el token no es un JWT legible, pide el uid al perfil de la cuenta. */
+    /**
+     * El token ya NO trae el usuario MQTT. Hay que pedir el perfil y usar su "uid"
+     * numerico con el prefijo "u_" (documentado en OpenBambuAPI / Bambu-Lab-Cloud-API).
+     */
     fun fetchMqttUser(region: String, token: String): String = try {
-        val r = getJson("${apiBase(region)}/v1/user-service/my/preference", token)
+        val r = getJson("${apiBase(region)}/v1/design-user-service/my/preference", token)
         val uid = JSONObject(r.body).optString("uid")
         when {
             uid.isBlank() -> ""
