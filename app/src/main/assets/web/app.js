@@ -308,6 +308,8 @@ function tSettings(){
     <label>IP de la impresora</label><input id="f_ip" value="${esc(c.ip)}" placeholder="192.168.1.50">
     <label>Número de serie</label><input id="f_serial" value="${esc(c.serial)}" placeholder="01S00A...">
     <label>Código de acceso LAN</label><input id="f_access" value="${esc(c.access)}" placeholder="8 dígitos de la pantalla de la P1S">
+    <button id="scanCfg" style="margin-top:12px;width:100%;display:flex;align-items:center;justify-content:center;gap:9px;padding:13px;border-radius:12px;background:var(--card2);border:1px solid var(--border);color:var(--accent);font-weight:800;font-size:13px">${svgScan()} Escanear pantalla de la P1S</button>
+    <div style="font-size:11px;color:var(--mut);margin-top:8px;line-height:1.5">Apunta la cámara a <b style="color:var(--tx)">Ajustes → Red</b> y <b style="color:var(--tx)">Dispositivo</b> de la P1S: la IP, el nº de serie y el código se rellenan solos.</div>
     <button class="primary" id="saveConn" style="margin-top:14px">Guardar y conectar</button>
   </div>
   <div class="card" style="padding:14px;margin-bottom:12px">
@@ -349,6 +351,7 @@ function svgPause(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fil
 function svgPlay(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e6edf3" stroke-width="2" stroke-linejoin="round"><path d="M6 4l14 8-14 8V4z"/></svg>'; }
 function svgStop(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'; }
 function svgCam(){ return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e6edf3" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>'; }
+function svgScan(){ return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1.5"/><circle cx="12" cy="12" r="2"/></svg>'; }
 
 // ---- enganche de eventos por pestaña -----------------------------------
 function wireTab(){
@@ -401,9 +404,35 @@ function wireTab(){
       call('connect');
     });
     $('#checkUpd') && ($('#checkUpd').onclick = () => inApp ? call('checkUpdate') : webCheckUpdate(true));
+    $('#scanCfg') && ($('#scanCfg').onclick = () => {
+      if (!inApp) { toast('El escaneo con cámara está disponible en la app instalada.'); return; }
+      toast('Abriendo cámara…'); call('scanConfig', 'all');
+    });
     document.querySelectorAll('[data-sw]').forEach(s => s.onclick = () => toggleSw(s.dataset.sw));
   }
 }
+
+/* Resultado del escaner de camara (lo invoca la app nativa). Rellena los campos
+   detectados, guarda y, si estan los tres, conecta. */
+window.onScanConfig = function(jsonStr){
+  let d = {}; try { d = JSON.parse(jsonStr); } catch(e){}
+  if (S.tab !== 'settings'){ go('settings'); setTimeout(() => window.onScanConfig(jsonStr), 80); return; }
+  const got = [];
+  if (d.ip)     { S.cfg.ip = d.ip;         got.push('IP'); }
+  if (d.serial) { S.cfg.serial = d.serial; got.push('nº de serie'); }
+  if (d.access) { S.cfg.access = d.access; got.push('código'); }
+  if (!got.length){ toast('No se detectó ningún dato. Acércate a la pantalla y reintenta.'); return; }
+  call('saveConfig', S.cfg.ip, S.cfg.serial, S.cfg.access, S.mode);
+  const full = S.cfg.ip && S.cfg.serial && S.cfg.access;
+  if (full && inApp){ S.net.state = 'connecting'; S.net.msg = ''; }
+  renderHeader(); renderBanner(); renderTab();
+  // Resaltar brevemente los campos rellenados.
+  [['ip','#f_ip'],['serial','#f_serial'],['access','#f_access']].forEach(([k,sel]) => {
+    if (S.cfg[k] && $(sel)){ const el=$(sel); el.style.transition='background .5s'; el.style.background='rgba(34,197,94,.20)'; setTimeout(()=>el.style.background='',1100); }
+  });
+  if (full){ call('connect'); toast('Detectado: '+got.join(', ')+'. Conectando…'); }
+  else toast('Detectado: '+got.join(', ')+'. Falta algún dato, vuelve a escanear.');
+};
 function toggleSw(key){
   if (key==='ai'){ S.cfg.ai=!S.cfg.ai; call('setAiWatch', S.cfg.ai); }
   else if (key==='presence'){ S.cfg.presence=!S.cfg.presence; call('setPresenceWake', S.cfg.presence); }

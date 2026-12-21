@@ -1,6 +1,7 @@
 package com.kiosco.p1s
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -12,6 +13,8 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import org.json.JSONObject
@@ -27,6 +30,7 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     private lateinit var mqtt: BambuMqtt
     private lateinit var presence: PresenceManager
     private lateinit var updater: Updater
+    private lateinit var scanLauncher: ActivityResultLauncher<Intent>
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +59,21 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
         }
         web.addJavascriptInterface(WebBridge(prefs, mqtt, this), "Native")
         web.loadUrl("file:///android_asset/web/index.html")
+
+        // Resultado del escaner de camara: devuelve IP/serie/codigo a la UI web.
+        scanLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { res ->
+            if (res.resultCode == Activity.RESULT_OK) {
+                val d = res.data
+                val json = JSONObject()
+                    .put("ip", d?.getStringExtra("ip") ?: "")
+                    .put("serial", d?.getStringExtra("serial") ?: "")
+                    .put("access", d?.getStringExtra("access") ?: "")
+                    .toString().replace("\\", "\\\\").replace("'", "\\'")
+                web.evaluateJavascript("window.onScanConfig && window.onScanConfig('$json')", null)
+            }
+        }
 
         presence = PresenceManager(this) { wakeScreen() }
 
@@ -109,6 +128,10 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     }
 
     override fun checkUpdate() = updater.checkInBackground(silent = false)
+
+    override fun scanConfig(target: String) = runOnUiThread {
+        scanLauncher.launch(Intent(this, ScannerActivity::class.java).putExtra("target", target))
+    }
 
     override fun toast(msg: String) = runOnUiThread {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

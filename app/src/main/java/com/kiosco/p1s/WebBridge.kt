@@ -18,6 +18,7 @@ class WebBridge(
         fun setPresenceWake(on: Boolean)
         fun openMakerWorld()
         fun checkUpdate()
+        fun scanConfig(target: String)
         fun toast(msg: String)
     }
 
@@ -94,6 +95,9 @@ class WebBridge(
 
     @JavascriptInterface fun openMakerWorld() = ui.openMakerWorld()
     @JavascriptInterface fun checkUpdate() = ui.checkUpdate()
+
+    /** Abre la camara para leer IP/serie/codigo de la pantalla de la P1S. */
+    @JavascriptInterface fun scanConfig(target: String) = ui.scanConfig(target)
 
     @JavascriptInterface fun log(msg: String) = run { ui.toast(msg) }
 }
