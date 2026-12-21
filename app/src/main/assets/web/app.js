@@ -338,7 +338,7 @@ function tSettings(){
     </div>
     <div style="font-size:11px;color:var(--mut);margin-top:8px">Serie de compilación: <b style="color:var(--tx)">${esc(S.app.serial)}</b></div>
     <button class="primary ghost" id="checkUpd" style="margin-top:14px">Buscar actualizaciones</button>
-    <div style="font-size:11px;color:#6b7785;margin-top:10px;line-height:1.5">Se actualiza sola desde GitHub al abrir la app. Kiosco P1S · com.kiosco.p1s</div>
+    <div style="font-size:11px;color:#6b7785;margin-top:10px;line-height:1.5">Se actualiza sola desde GitHub al abrir la app. Bambu Dashboard · com.kiosco.p1s</div>
   </div>`;
 }
 

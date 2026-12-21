@@ -97,7 +97,7 @@ class Updater(
         if (dest.exists()) dest.delete()
         val dm = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val req = DownloadManager.Request(Uri.parse(url))
-            .setTitle("Kiosco P1S — actualización")
+            .setTitle("Bambu Dashboard — actualización")
             .setDestinationUri(Uri.fromFile(dest))
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
         val id = dm.enqueue(req)
