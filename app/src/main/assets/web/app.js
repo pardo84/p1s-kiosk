@@ -32,6 +32,10 @@ function init(){
     try { Object.assign(S.app, JSON.parse(N.appInfo())); } catch(e){}
     S.mode = S.cfg.mode || 'lan';
     S.net.state = S.cfg.ip ? 'connecting' : 'idle';
+  } else {
+    // En el navegador (vista previa) tomamos la versión del propio <meta>.
+    const mv = document.querySelector('meta[name=app-version]');
+    if (mv){ S.app.version = mv.content || S.app.version; S.app.versionCode = mv.dataset.code || '—'; }
   }
   bindHeader(); bindNav();
   renderBanner(); renderTab();
@@ -63,6 +67,7 @@ function renderHeader(){
   });
   $('#lightBtn').style.background = S.light ? 'var(--accent)' : 'var(--card2)';
   $('#lightBtn').querySelector('svg').setAttribute('stroke', S.light ? '#0f1419' : '#8b98a5');
+  const vt = $('#verTag'); if (vt) vt.textContent = 'v' + (S.app.version || '');
   renderStatusChip();
 }
 function renderStatusChip(){
@@ -323,10 +328,17 @@ function tSettings(){
     <label>Servidor de laminado (PC con Orca/Cura)</label><input id="f_slicer" value="${esc(c.slicer)}" placeholder="http://192.168.1.30:8099">
     <button class="primary" id="saveExtras" style="background:var(--card2);color:var(--tx);margin-top:14px">Guardar</button>
   </div>
-  <button class="primary" id="checkUpd" style="background:var(--card2);color:var(--tx);margin-top:12px">Buscar actualizaciones</button>
-  <div style="text-align:center;font-size:11px;color:#6b7785;margin-top:16px;line-height:1.6">
-    Kiosco P1S · v${esc(S.app.version)} (${esc(''+S.app.versionCode)})<br>
-    Serial de compilación: <b style="color:var(--mut)">${esc(S.app.serial)}</b>
+  <div class="card" style="padding:14px;margin-top:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div>
+        <div style="font-size:12px;color:var(--mut)">Versión instalada</div>
+        <div style="font-size:22px;font-weight:800;margin-top:2px">v${esc(S.app.version)} <span style="font-size:13px;color:var(--mut);font-weight:600">(código ${esc(''+S.app.versionCode)})</span></div>
+      </div>
+      <span class="dot" style="width:10px;height:10px;background:var(--accent);box-shadow:0 0 8px var(--accent)"></span>
+    </div>
+    <div style="font-size:11px;color:var(--mut);margin-top:8px">Serie de compilación: <b style="color:var(--tx)">${esc(S.app.serial)}</b></div>
+    <button class="primary ghost" id="checkUpd" style="margin-top:14px">Buscar actualizaciones</button>
+    <div style="font-size:11px;color:#6b7785;margin-top:10px;line-height:1.5">Se actualiza sola desde GitHub al abrir la app. Kiosco P1S · com.kiosco.p1s</div>
   </div>`;
 }
 
