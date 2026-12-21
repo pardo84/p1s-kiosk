@@ -493,7 +493,8 @@ window.onCloudLogin = function(jsonStr){
     if (d.email) S.cloud.email = d.email;
     if (d.devices) S.cloud.devices = d.devices;
     if (d.serial) S.cfg.serial = d.serial;
-    toast('Sesión iniciada en Bambu.');
+    if (d.userOk === false) toast('Sesión iniciada, pero no pude leer el usuario de la cuenta. Avísame.');
+    else toast('Sesión iniciada en Bambu.');
   } else if (d.status === 'needCode'){
     S.cloud.pending = d.kind || 'verifyCode'; S.cloud.msg = d.msg || '';
     toast(d.msg || 'Introduce el código de verificación.');

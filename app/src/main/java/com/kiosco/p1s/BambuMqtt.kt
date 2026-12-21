@@ -108,8 +108,12 @@ class BambuMqtt(
                 disconnectInternal()
                 onStatus(false, "Conectando con la nube de Bambu…", "connecting")
                 if (!hasNetwork()) { onStatus(false, "El dispositivo no tiene red", "offline"); return@launch }
-                if (mqttUser.isBlank() || token.isBlank()) {
-                    onStatus(false, "Sesión de la nube no válida, vuelve a iniciar sesión", "error")
+                if (token.isBlank()) {
+                    onStatus(false, "No hay sesión de nube; vuelve a iniciar sesión", "error")
+                    return@launch
+                }
+                if (mqttUser.isBlank()) {
+                    onStatus(false, "Sesión iniciada pero falta el usuario de la cuenta (dímelo para ajustarlo)", "error")
                     return@launch
                 }
 
@@ -136,7 +140,8 @@ class BambuMqtt(
             } catch (e: Exception) {
                 connected = false
                 Log.e(TAG, "cloud connect error", e)
-                onStatus(false, "Error de acceso a la nube: ${e.message}", "error")
+                val code = (e as? org.eclipse.paho.client.mqttv3.MqttException)?.let { " (código ${it.reasonCode})" } ?: ""
+                onStatus(false, "Error de acceso a la nube: ${e.message}$code", "error")
             }
         }
     }

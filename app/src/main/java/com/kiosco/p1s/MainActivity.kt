@@ -161,18 +161,24 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     private fun handleLogin(r: BambuCloud.LoginResult) {
         when (r) {
             is BambuCloud.LoginResult.Success -> {
+                val region = prefs.cloudRegion
                 prefs.cloudEmail = pendingEmail
                 prefs.cloudToken = r.token
-                prefs.cloudUser = r.mqttUser
+                // Usuario MQTT: del token y, si no sale, del perfil de la cuenta.
+                var user = r.mqttUser
+                if (user.isBlank()) user = cloud.fetchMqttUser(region, r.token)
+                prefs.cloudUser = user
                 pendingCloudKind = ""; pendingTfaKey = ""
-                val devs = try { cloud.bindList(prefs.cloudRegion, r.token) } catch (e: Exception) { JSONArray() }
-                if (prefs.serial.isBlank() && devs.length() == 1)
-                    prefs.serial = devs.getJSONObject(0).optString("dev_id")
+                val devs = try { cloud.bindList(region, r.token) } catch (e: Exception) { JSONArray() }
+                // El nº de serie DEBE pertenecer a la cuenta (el escaneado puede ser erróneo).
+                val serials = (0 until devs.length()).map { devs.getJSONObject(it).optString("dev_id") }
+                if (prefs.serial !in serials && devs.length() == 1) prefs.serial = serials[0]
                 pushCloud("onCloudLogin", JSONObject()
                     .put("status", "ok").put("email", pendingEmail)
-                    .put("serial", prefs.serial).put("devices", devs))
-                if (prefs.mode == "cloud" && prefs.serial.isNotBlank())
-                    mqtt.connectCloud(cloud.mqttHost(prefs.cloudRegion), prefs.cloudUser, prefs.cloudToken, prefs.serial)
+                    .put("serial", prefs.serial).put("devices", devs)
+                    .put("userOk", user.isNotBlank()))
+                if (prefs.mode == "cloud" && prefs.serial.isNotBlank() && user.isNotBlank())
+                    mqtt.connectCloud(cloud.mqttHost(region), prefs.cloudUser, prefs.cloudToken, prefs.serial)
             }
             is BambuCloud.LoginResult.NeedCode -> {
                 pendingCloudKind = r.kind; pendingTfaKey = r.tfaKey

@@ -120,9 +120,31 @@ class BambuCloud {
     fun mqttUserFromToken(token: String): String = try {
         val parts = token.split(".")
         if (parts.size < 2) "" else {
-            val payload = String(Base64.decode(parts[1],
-                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
-            JSONObject(payload).optString("username", "")
+            // El payload del JWT es base64url: lo pasamos a base64 estandar y rellenamos.
+            var p = parts[1].trim().replace('-', '+').replace('_', '/')
+            while (p.length % 4 != 0) p += "="
+            val payload = String(Base64.decode(p, Base64.NO_WRAP))
+            val j = JSONObject(payload)
+            val u = j.optString("username", "")
+            if (u.isNotBlank()) u else {
+                val uid = j.optString("uid").ifBlank { j.optString("userId") }.ifBlank { j.optString("sub") }
+                when {
+                    uid.isBlank() -> ""
+                    uid.startsWith("u_") -> uid
+                    else -> "u_$uid"
+                }
+            }
+        }
+    } catch (e: Exception) { "" }
+
+    /** Plan B: si el token no es un JWT legible, pide el uid al perfil de la cuenta. */
+    fun fetchMqttUser(region: String, token: String): String = try {
+        val r = getJson("${apiBase(region)}/v1/user-service/my/preference", token)
+        val uid = JSONObject(r.body).optString("uid")
+        when {
+            uid.isBlank() -> ""
+            uid.startsWith("u_") -> uid
+            else -> "u_$uid"
         }
     } catch (e: Exception) { "" }
 
