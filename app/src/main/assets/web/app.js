@@ -377,6 +377,7 @@ function cloudCard(){
     inner = `
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span class="dot" style="width:9px;height:9px;background:var(--accent)"></span><span style="font-size:13px">Sesión: <b>${esc(cl.email||'cuenta Bambu')}</b></span></div>
       ${list}
+      ${cl.diag ? `<div style="font-size:10px;color:var(--mut);margin-top:10px;word-break:break-all;line-height:1.4">Diagnóstico: ${esc(cl.diag)}</div>` : ''}
       <button class="primary" id="cloudConnect" style="margin-top:14px">Conectar por la nube</button>
       <button id="cloudLogout" style="width:100%;margin-top:10px;padding:11px;border-radius:12px;background:transparent;border:1px solid var(--border);color:var(--danger);font-weight:700">Cerrar sesión</button>`;
   } else {
@@ -493,7 +494,8 @@ window.onCloudLogin = function(jsonStr){
     if (d.email) S.cloud.email = d.email;
     if (d.devices) S.cloud.devices = d.devices;
     if (d.serial) S.cfg.serial = d.serial;
-    if (d.userOk === false) toast('Sesión iniciada, pero no pude leer el usuario de la cuenta. Avísame.');
+    S.cloud.diag = d.diag || '';
+    if (d.userOk === false) toast('Sesión iniciada, pero no pude leer el usuario.');
     else toast('Sesión iniciada en Bambu.');
   } else if (d.status === 'needCode'){
     S.cloud.pending = d.kind || 'verifyCode'; S.cloud.msg = d.msg || '';

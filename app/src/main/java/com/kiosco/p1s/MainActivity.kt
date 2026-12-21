@@ -173,10 +173,12 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
                 // El nº de serie DEBE pertenecer a la cuenta (el escaneado puede ser erróneo).
                 val serials = (0 until devs.length()).map { devs.getJSONObject(it).optString("dev_id") }
                 if (prefs.serial !in serials && devs.length() == 1) prefs.serial = serials[0]
+                // Diagnostico: ultima respuesta de Bambu, para ver el motivo si algo falla.
+                val diag = "lista: ${cloud.diag}"
                 pushCloud("onCloudLogin", JSONObject()
                     .put("status", "ok").put("email", pendingEmail)
                     .put("serial", prefs.serial).put("devices", devs)
-                    .put("userOk", user.isNotBlank()))
+                    .put("userOk", user.isNotBlank()).put("diag", diag))
                 if (prefs.mode == "cloud" && prefs.serial.isNotBlank() && user.isNotBlank())
                     mqtt.connectCloud(cloud.mqttHost(region), prefs.cloudUser, prefs.cloudToken, prefs.serial)
             }

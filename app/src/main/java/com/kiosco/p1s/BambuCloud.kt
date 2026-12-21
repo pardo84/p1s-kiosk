@@ -179,8 +179,14 @@ class BambuCloud {
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.use { it.readText() } ?: ""
         val cookies = conn.headerFields["Set-Cookie"] ?: emptyList()
+        // Diagnostico: ultima respuesta (sin token) para poder verla en pantalla.
+        diag = "${conn.requestMethod} ${conn.url.path} → HTTP $code: ${text.take(180)}"
         return Resp(code, text, cookies)
     }
+
+    /** Ultima respuesta del servidor (para diagnostico en la app). */
+    @Volatile var diag: String = ""
+        private set
 
     private fun friendly(e: Exception): String = when (e) {
         is java.net.UnknownHostException -> "Sin conexión a internet"
