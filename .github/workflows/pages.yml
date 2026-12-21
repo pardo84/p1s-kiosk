@@ -1,0 +1,39 @@
+name: Vista previa web (GitHub Pages)
+
+# Publica la interfaz web (app/src/main/assets/web) en GitHub Pages para poder
+# validarla desde el navegador del PC, sin móvil. Se ejecuta en modo "Vista
+# previa" (sin impresora): sirve para revisar diseño, navegación y UI.
+#
+# Requiere activar Pages una vez: Settings > Pages > Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/src/main/assets/web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/src/main/assets/web
+      - id: deployment
+        uses: actions/deploy-pages@v4
