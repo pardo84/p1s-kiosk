@@ -22,10 +22,13 @@ jobs:
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: ''        # evita el paquete obsoleto 'tools' que rompe el setup
 
-      - name: Generar Gradle wrapper si falta
+      - name: Instalar componentes del SDK
         run: |
-          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.9; fi
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
