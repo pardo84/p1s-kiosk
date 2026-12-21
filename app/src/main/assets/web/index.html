@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Kiosco P1S</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <div class="title">Bambu Lab P1S</div>
+      <div class="seg" id="connSeg">
+        <button data-mode="cloud">Nube</button>
+        <button data-mode="lan">LAN</button>
+      </div>
+    </div>
+    <button class="iconbtn" id="lightBtn" aria-label="Luz de la cámara">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8b98a5" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
+    </button>
+  </div>
+
+  <div class="banner" id="banner">Conectando…</div>
+
+  <main id="view"></main>
+
+  <div class="nav" id="nav">
+    <button data-tab="panel" class="on">Panel</button>
+    <button data-tab="control">Control</button>
+    <button data-tab="model">Modelo</button>
+    <button data-tab="ams">AMS</button>
+    <button data-tab="files">Archivos</button>
+    <button data-tab="cam">Cámara</button>
+    <button data-tab="settings">Ajustes</button>
+  </div>
+
+  <script src="viewer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

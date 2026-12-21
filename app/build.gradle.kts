@@ -1,0 +1,89 @@
+import java.text.SimpleDateFormat
+import java.util.Date
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.kiosco.p1s"
+    compileSdk = 34
+
+    // Serial unico de compilacion: fecha-hora de cada build. Asi cada APK
+    // generado queda identificado de forma unica (se muestra en Ajustes).
+    val buildSerial = SimpleDateFormat("yyyyMMdd-HHmmss").format(Date())
+
+    defaultConfig {
+        applicationId = "com.kiosco.p1s"
+        minSdk = 26            // Android 8.0 — cubre moviles antiguos y el Oppo A78
+        targetSdk = 34
+        versionCode = 3
+        versionName = "0.2.1"
+        buildConfigField("String", "BUILD_SERIAL", "\"$buildSerial\"")
+        // Repositorio desde el que la app busca actualizaciones (Releases de GitHub).
+        buildConfigField("String", "UPDATE_OWNER", "\"${project.findProperty("UPDATE_OWNER") ?: "pardo84"}\"")
+        buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("UPDATE_REPO") ?: "p1s-kiosk"}\"")
+    }
+
+    // Firma de release con clave ESTABLE (necesaria para que la auto-actualización
+    // instale encima). Se toma de variables de entorno (CI) o de gradle.properties.
+    // Si no hay clave, la release se firma con la debug (solo para pruebas locales).
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("KEYSTORE_FILE") ?: (project.findProperty("KEYSTORE_FILE") as String?)
+            if (storePath != null && file(storePath).exists()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: project.findProperty("KEYSTORE_PASSWORD") as String?
+                keyAlias = System.getenv("KEY_ALIAS") ?: project.findProperty("KEY_ALIAS") as String?
+                keyPassword = System.getenv("KEY_PASSWORD") ?: project.findProperty("KEY_PASSWORD") as String?
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            val rel = signingConfigs.getByName("release")
+            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        viewBinding = true
+        buildConfig = true
+    }
+    packaging {
+        resources.excludes += "META-INF/INDEX.LIST"
+        resources.excludes += "META-INF/io.netty.versions.properties"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // MQTT (control de la impresora en modo LAN/Developer)
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+
+    // FTPS (subir ficheros .3mf/.gcode.3mf a la impresora)
+    implementation("commons-net:commons-net:3.11.1")
+
+    // JSON
+    implementation("org.json:json:20240303")
+
+    // CameraX (para usar la camara frontal del movil: deteccion de presencia / camara externa)
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+}

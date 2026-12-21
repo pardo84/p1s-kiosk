@@ -1,0 +1,185 @@
+package com.kiosco.p1s
+
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.eclipse.paho.client.mqttv3.MqttClient
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions
+import org.eclipse.paho.client.mqttv3.MqttMessage
+import org.eclipse.paho.client.mqttv3.IMqttMessageListener
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Conexion MQTT con una impresora Bambu Lab de la serie P1 en modo LAN + Developer Mode.
+ *
+ * Protocolo (comunidad / Home Assistant / bambu):
+ *   host  = IP local de la impresora
+ *   port  = 8883 (MQTT sobre TLS)
+ *   user  = "bblp"
+ *   pass  = codigo de acceso LAN (el que muestra la pantalla de la P1S)
+ *   sub   = device/{serial}/report
+ *   pub   = device/{serial}/request
+ *
+ * Nota de seguridad: la P1S usa un certificado TLS autofirmado que no se puede
+ * validar contra una CA. Aqui confiamos en el certificado porque el usuario
+ * introduce manualmente la IP local de SU impresora. Mejora pendiente (TODO):
+ * fijar (pin) la huella del certificado tras la primera conexion.
+ */
+class BambuMqtt(
+    private val scope: CoroutineScope,
+    private val onReport: (JSONObject) -> Unit,
+    private val onStatus: (connected: Boolean, msg: String) -> Unit
+) {
+    private var client: MqttClient? = null
+    private var serial: String = ""
+    @Volatile var connected = false
+        private set
+
+    fun connect(ip: String, serial: String, accessCode: String) {
+        this.serial = serial
+        scope.launch(Dispatchers.IO) {
+            try {
+                disconnectInternal()
+                val uri = "ssl://$ip:8883"
+                val c = MqttClient(uri, MqttClient.generateClientId(), MemoryPersistence())
+                val opts = MqttConnectOptions().apply {
+                    userName = "bblp"
+                    password = accessCode.toCharArray()
+                    isCleanSession = true
+                    connectionTimeout = 8
+                    keepAliveInterval = 30
+                    isAutomaticReconnect = true
+                    socketFactory = trustAllSocketFactory()
+                    // La P1S presenta un CN que no coincide con la IP: desactivamos la
+                    // verificacion del hostname (el pin del cert es el TODO de seguridad).
+                    isHttpsHostnameVerificationEnabled = false
+                }
+                c.connect(opts)
+                client = c
+                c.subscribe("device/$serial/report", 0, IMqttMessageListener { _, message ->
+                    handleMessage(message)
+                })
+                connected = true
+                onStatus(true, "Conectado a $ip")
+                requestFullStatus()           // pushall: pide el estado completo al conectar
+            } catch (e: Exception) {
+                connected = false
+                Log.e(TAG, "connect error", e)
+                onStatus(false, "Error de conexion: ${e.message}")
+            }
+        }
+    }
+
+    private fun handleMessage(message: MqttMessage) {
+        try {
+            val json = JSONObject(String(message.payload))
+            onReport(json)
+        } catch (e: Exception) {
+            Log.w(TAG, "report no-JSON", e)
+        }
+    }
+
+    fun disconnect() = scope.launch(Dispatchers.IO) { disconnectInternal() }
+
+    private fun disconnectInternal() {
+        try {
+            client?.let { if (it.isConnected) it.disconnect(); it.close() }
+        } catch (_: Exception) {}
+        client = null
+        connected = false
+    }
+
+    // ---- Ordenes -----------------------------------------------------------
+
+    private fun publish(payload: JSONObject) = scope.launch(Dispatchers.IO) {
+        try {
+            client?.publish("device/$serial/request", payload.toString().toByteArray(), 0, false)
+        } catch (e: Exception) {
+            Log.e(TAG, "publish error", e)
+            onStatus(connected, "No se pudo enviar la orden: ${e.message}")
+        }
+    }
+
+    private fun seq() = (System.currentTimeMillis() % 100000).toString()
+
+    /** Pide el volcado completo de estado (equivalente al "pushall"). */
+    fun requestFullStatus() = publish(
+        JSONObject().put("pushing", JSONObject()
+            .put("sequence_id", seq()).put("command", "pushall"))
+    )
+
+    fun pause() = printCmd("pause")
+    fun resume() = printCmd("resume")
+    fun stop() = printCmd("stop")
+
+    private fun printCmd(cmd: String) = publish(
+        JSONObject().put("print", JSONObject()
+            .put("sequence_id", seq()).put("command", cmd))
+    )
+
+    /** Envia una linea de G-code (mover ejes, home, etc.). */
+    fun gcode(line: String) = publish(
+        JSONObject().put("print", JSONObject()
+            .put("sequence_id", seq())
+            .put("command", "gcode_line")
+            .put("param", if (line.endsWith("\n")) line else "$line\n"))
+    )
+
+    fun home() = gcode("G28")
+    fun moveAxis(axis: String, deltaMm: Int, feed: Int = 3000) {
+        // Movimiento relativo seguro
+        gcode("M211 S0")             // (en impresoras Bambu el limite se gestiona en firmware)
+        gcode("G91")
+        gcode("G1 $axis$deltaMm F$feed")
+        gcode("G90")
+    }
+
+    fun setNozzleTemp(celsius: Int) = gcode("M104 S$celsius")
+    fun setBedTemp(celsius: Int) = gcode("M140 S$celsius")
+
+    fun setLight(on: Boolean) = publish(
+        JSONObject().put("system", JSONObject()
+            .put("sequence_id", seq())
+            .put("command", "ledctrl")
+            .put("led_node", "chamber_light")
+            .put("led_mode", if (on) "on" else "off")
+            .put("led_on_time", 500)
+            .put("led_off_time", 500)
+            .put("loop_times", 0)
+            .put("interval_time", 0))
+    )
+
+    /** Lanza la impresion de un fichero ya subido a la impresora por FTP. */
+    fun printFile(fileName: String, plateIdx: Int = 1) = publish(
+        JSONObject().put("print", JSONObject()
+            .put("sequence_id", seq())
+            .put("command", "project_file")
+            .put("param", "Metadata/plate_$plateIdx.gcode")
+            .put("url", "ftp:///$fileName")
+            .put("bed_type", "auto")
+            .put("timelapse", false)
+            .put("flow_cali", false)
+            .put("bed_leveling", true)
+            .put("use_ams", true))
+    )
+
+    // ---- TLS ---------------------------------------------------------------
+
+    private fun trustAllSocketFactory() = run {
+        val tm = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+        })
+        SSLContext.getInstance("TLS").apply { init(null, tm, SecureRandom()) }.socketFactory
+    }
+
+    companion object { private const val TAG = "BambuMqtt" }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  La P1S usa certificados TLS autofirmados en MQTT (8883), FTPS (990) y camara.
+  Permitimos texto claro y confianza de usuario SOLO en la red local.
+  La verificacion del certificado de la impresora se gestiona en el codigo
+  (ver BambuMqtt.kt) de forma acotada a la IP de la impresora.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

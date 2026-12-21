@@ -1,0 +1,57 @@
+name: Release (APK firmado + auto-update)
+
+# Publica una Release con el APK FIRMADO cada vez que subes una etiqueta vX.Y.Z.
+# La app instalada mira estas Releases y se auto-actualiza.
+#
+# Requiere estos "secrets" en el repositorio (Settings → Secrets → Actions):
+#   KEYSTORE_BASE64     -> contenido de p1s-kiosk.jks en base64
+#   KEYSTORE_PASSWORD   -> contraseña del almacén
+#   KEY_ALIAS           -> kiosco
+#   KEY_PASSWORD        -> contraseña de la clave
+#
+# Para publicar una versión:   git tag v0.3.0 && git push origin v0.3.0
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # crear la Release y subir el APK
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restaurar keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build release firmado
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.9; fi
+          ./gradlew :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "kiosco-p1s-${GITHUB_REF_NAME}.apk"
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: kiosco-p1s-*.apk
+          name: ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
