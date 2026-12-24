@@ -82,6 +82,7 @@ class BambuMqtt(
                 }
                 c.connect(opts)
                 client = c
+                userId = null                 // LAN: sin user_id
                 c.subscribe("device/$serial/report", 0, IMqttMessageListener { _, message ->
                     handleMessage(message)
                 })
@@ -131,6 +132,7 @@ class BambuMqtt(
                 }
                 c.connect(opts)
                 client = c
+                userId = mqttUser.removePrefix("u_").ifBlank { null }
                 c.subscribe("device/$serial/report", 0, IMqttMessageListener { _, message ->
                     handleMessage(message)
                 })
@@ -167,8 +169,18 @@ class BambuMqtt(
 
     // ---- Ordenes -----------------------------------------------------------
 
+    /**
+     * Id de usuario de la cuenta (solo en modo nube). La documentacion de la API
+     * (OpenBambuAPI, mqtt.md) lo incluye en los comandos como "user_id".
+     */
+    @Volatile private var userId: String? = null
+
     private fun publish(payload: JSONObject) = scope.launch(Dispatchers.IO) {
         try {
+            // Añade user_id a cada comando (solo en nube).
+            userId?.let { uid ->
+                payload.keys().forEach { k -> payload.optJSONObject(k)?.put("user_id", uid) }
+            }
             client?.publish("device/$serial/request", payload.toString().toByteArray(), 0, false)
         } catch (e: Exception) {
             Log.e(TAG, "publish error", e)
@@ -176,7 +188,9 @@ class BambuMqtt(
         }
     }
 
-    private fun seq() = (System.currentTimeMillis() % 100000).toString()
+    /** Contador de comandos (la documentacion indica incrementarlo en cada orden). */
+    private var seqCounter = 0L
+    @Synchronized private fun seq(): String { seqCounter += 1; return seqCounter.toString() }
 
     /** Pide el volcado completo de estado (equivalente al "pushall"). */
     fun requestFullStatus() = publish(
