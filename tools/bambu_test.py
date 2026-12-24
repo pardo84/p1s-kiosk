@@ -35,7 +35,7 @@ class Printer:
         self.user_id = user_id          # solo en nube
         self.seq = 0
         self.last = {}                  # último "print" recibido en report
-        self.replies = []               # reportes con result/reason
+        self.replies = []               # respuestas a las órdenes (print y system)
         self.lock = threading.Lock()
         self.connected = threading.Event()
         self.c = mqtt.Client(client_id=f"p1s-test-{int(time.time())}")
@@ -61,11 +61,15 @@ class Printer:
             data = json.loads(msg.payload.decode())
         except Exception:
             return
-        p = data.get("print", {})
         with self.lock:
-            self.last.update(p)
-            if "result" in p or "reason" in p:
-                self.replies.append(p)
+            for r in data.values():
+                if not isinstance(r, dict):
+                    continue
+                if r is data.get("print"):
+                    self.last.update(r)
+                if r.get("command") != "push_status" and (
+                        "result" in r or "reason" in r or "err_code" in r):
+                    self.replies.append(r)
 
     def send(self, body):
         """Envía un comando. Devuelve el sequence_id usado."""
@@ -94,11 +98,30 @@ def show(title, value):
     print(f"\n== {title}\n{value}")
 
 
+def describe(r):
+    """Resume una respuesta: ACEPTADO/RECHAZADO y el mensaje exacto de la impresora."""
+    code = int(r.get("err_code") or 0)
+    result = str(r.get("result", "")).lower()
+    if code or result == "fail":
+        verdict = "RECHAZADO"
+        if code:
+            h = f"{code & 0xFFFFFFFF:08X}"
+            verdict += f" (error {h[:4]}-{h[4:]})"
+        if code == 0x05024007:
+            verdict += " - activa Solo LAN y Modo desarrollador en la impresora"
+    elif result == "success":
+        verdict = "ACEPTADO"
+    else:
+        verdict = "RESPUESTA"
+    return f"{verdict}: {json.dumps(r, ensure_ascii=False)}"
+
+
 def wait_reply(p, seconds=4):
-    """Espera respuestas con result/reason y las devuelve."""
+    """Espera, y devuelve (y vacía) las respuestas recibidas desde la prueba anterior."""
     time.sleep(seconds)
     with p.lock:
-        return list(p.replies)
+        got, p.replies = p.replies, []
+    return "\n".join(describe(r) for r in got) or "ninguna respuesta"
 
 
 def main():
@@ -134,7 +157,7 @@ def main():
     # 1) Luz: encender y apagar
     p.light(True); time.sleep(2)
     p.light(False); time.sleep(2)
-    show("Luz (encender/apagar)", f"respuestas con result: {wait_reply(p, 1) or 'ninguna'}")
+    show("Luz (encender/apagar)", wait_reply(p, 1))
 
     # 2) Temperatura: fijar la actual (no cambia nada)
     with p.lock:
@@ -142,14 +165,13 @@ def main():
         cur_b = p.last.get("bed_target_temper", 0)
     p.gcode(f"M104 S{int(cur_n)}")
     p.gcode(f"M140 S{int(cur_b)}")
-    show("Temperatura (fijar al valor actual)",
-         f"respuestas con result: {wait_reply(p, 3) or 'ninguna'}")
+    show("Temperatura (fijar al valor actual)", wait_reply(p, 3))
 
     # 3) Movimiento (opcional)
     if a.move:
         print("\nMovimiento de 1 mm en X: confirma que la impresora está libre.")
-        p.gcode("G91"); p.gcode("G1 X1 F3000"); p.gcode("G90")
-        show("Movimiento X+1", f"respuestas con result: {wait_reply(p, 4) or 'ninguna'}")
+        p.gcode("G91\nG1 X1 F3000\nG90")     # un solo mensaje, igual que la app
+        show("Movimiento X+1", wait_reply(p, 4))
     else:
         print("\n(Movimiento omitido. Añade --move para probarlo.)")
 

@@ -107,6 +107,13 @@ window.onPrinterReport = function(jsonStr){
   const m = S.print;
   // La impresora confirma o rechaza las ordenes: si rechaza, lo mostramos.
   if (p.result === 'fail' && p.reason && p.reason !== 'success') toast('La impresora rechazó la orden: ' + p.reason);
+  // Errores con codigo (err_code), traducidos igual que tools/bambu_test.py.
+  if (p.err_code && p.command !== 'push_status'){
+    const hex = ('00000000' + ((+p.err_code) >>> 0).toString(16).toUpperCase()).slice(-8);
+    let msg = 'La impresora devolvió el error ' + hex.slice(0,4) + '-' + hex.slice(4);
+    if ((+p.err_code) === 0x05024007) msg += ' — activa "Solo LAN" y "Modo desarrollador" en la impresora';
+    toast(msg);
+  }
   if ('gcode_state' in p) m.state = p.gcode_state;
   if ('mc_percent' in p) m.pct = +p.mc_percent;
   if ('mc_remaining_time' in p) m.remain = +p.mc_remaining_time;

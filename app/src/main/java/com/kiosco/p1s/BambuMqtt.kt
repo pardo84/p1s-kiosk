@@ -217,10 +217,9 @@ class BambuMqtt(
 
     fun home() = gcode("G28")
     fun moveAxis(axis: String, deltaMm: Int, feed: Int = 3000) {
-        // Movimiento relativo. No se usa M211: desactivaria los limites de software.
-        gcode("G91")
-        gcode("G1 $axis$deltaMm F$feed")
-        gcode("G90")
+        // Movimiento relativo en UN solo mensaje (como tools/bambu_test.py).
+        // No se usa M211: desactivaria los limites de software.
+        gcode("G91\nG1 $axis$deltaMm F$feed\nG90")
     }
 
     fun setNozzleTemp(celsius: Int) = gcode("M104 S$celsius")
