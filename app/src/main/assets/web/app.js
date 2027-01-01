@@ -420,7 +420,7 @@ function wireTab(){
     $('#goModel') && ($('#goModel').onclick = () => go('model'));
     $('#goCam2') && ($('#goCam2').onclick = () => go('cam'));
     $('#pBtn') && ($('#pBtn').onclick = () => { S.print.state==='RUNNING'?call('pause'):call('resume'); });
-    $('#sBtn') && ($('#sBtn').onclick = () => { if(confirm('¿Parar la impresión?')) call('stop'); });
+    $('#sBtn') && ($('#sBtn').onclick = () => twoTap($('#sBtn'), 'Parar impresión', () => call('stop')));
   }
   if (S.tab==='control'){
     document.querySelectorAll('.stepb').forEach(b => b.onclick = () => {
@@ -482,7 +482,7 @@ function wireTab(){
       toast('Validando…'); call('cloudLoginCode', code);
     });
     $('#cloudCancel') && ($('#cloudCancel').onclick = () => { S.cloud.pending=null; S.cloud.msg=''; renderTab(); });
-    $('#cloudLogout') && ($('#cloudLogout').onclick = () => { if(confirm('¿Cerrar sesión de la cuenta Bambu?')) call('cloudLogout'); });
+    $('#cloudLogout') && ($('#cloudLogout').onclick = (e) => twoTap(e.currentTarget, 'Cerrar sesión', () => call('cloudLogout')));
     $('#cloudConnect') && ($('#cloudConnect').onclick = () => {
       if(!S.cfg.serial){ toast('Elige una impresora de tu cuenta.'); return; }
       S.mode='cloud'; call('saveConfig', S.cfg.ip, S.cfg.serial, S.cfg.access, 'cloud');
@@ -515,6 +515,7 @@ window.onCloudLogin = function(jsonStr){
     toast('Sesión cerrada.');
   } else {
     S.cloud.pending = null; S.cloud.msg = d.msg || 'Error';
+    if (d.diag) S.cloud.diag = d.diag;
     toast(d.msg || 'No se pudo iniciar sesión.');
   }
   if (S.tab === 'settings') renderTab();
@@ -557,6 +558,20 @@ window.onCam = function(kind, data){
   else if (kind === 'error' && st){ st.textContent = data; st.style.display = ''; }
 };
 function toast(msg){ if(inApp) call('log', msg); else console.log(msg); }
+
+// Confirmación en dos toques (sin confirm(): el WebView de Android no lo muestra).
+// Primer toque: el botón pide confirmar. Segundo toque (en 4 s): ejecuta la acción.
+function twoTap(btn, label, action){
+  if (btn.dataset.armed === '1'){
+    clearTimeout(+btn.dataset.armT); btn.dataset.armed = '0';
+    action();
+    return;
+  }
+  const original = btn.textContent;
+  btn.dataset.armed = '1';
+  btn.textContent = 'Toca otra vez para: ' + label;
+  btn.dataset.armT = setTimeout(() => { btn.dataset.armed = '0'; btn.textContent = original; }, 4000);
+}
 
 // ---- Auto-actualización (patrón portado de "Bajo y piano") --------------
 // El flujo NATIVO robusto sigue en Updater.kt (DownloadManager + instalación).

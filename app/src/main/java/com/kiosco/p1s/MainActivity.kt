@@ -231,7 +231,20 @@ class MainActivity : AppCompatActivity(), WebBridge.UiActions {
     override fun cloudConnect() {
         if (prefs.cloudToken.isBlank()) { toast("Inicia sesión en tu cuenta Bambu (Ajustes)."); return }
         if (prefs.serial.isBlank()) { toast("Elige una impresora de tu cuenta."); return }
-        mqtt.connectCloud(cloud.mqttHost(prefs.cloudRegion), prefs.cloudUser, prefs.cloudToken, prefs.serial)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val region = prefs.cloudRegion
+            // Si la sesión se guardó sin usuario MQTT, lo pedimos ahora al perfil de la cuenta.
+            if (prefs.cloudUser.isBlank()) {
+                prefs.cloudUser = cloud.fetchMqttUser(region, prefs.cloudToken)
+            }
+            if (prefs.cloudUser.isBlank()) {
+                pushCloud("onCloudLogin", JSONObject().put("status", "error")
+                    .put("msg", "No pude leer tu usuario de Bambu.")
+                    .put("diag", "perfil: ${cloud.diag}"))
+                return@launch
+            }
+            mqtt.connectCloud(cloud.mqttHost(region), prefs.cloudUser, prefs.cloudToken, prefs.serial)
+        }
     }
 
     override fun cloudLogout() {
